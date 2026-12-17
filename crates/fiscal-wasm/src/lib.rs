@@ -40,6 +40,13 @@ pub fn ler_qr_rgba(rgba: &[u8], largura: u32, altura: u32) -> Result<String, JsV
     json(&qr::ler(&image::DynamicImage::ImageRgba8(img)))
 }
 
+/// Leitura rápida de um quadro da câmera (RGBA), uma variação por chamada.
+#[wasm_bindgen]
+pub fn ler_qr_quadro(rgba: &[u8], largura: u32, altura: u32, variante: u8) -> Result<String, JsValue> {
+    let img = image::RgbaImage::from_raw(largura, altura, rgba.to_vec()).ok_or_else(|| erro("dimensões não batem com os pixels"))?;
+    json(&qr::ler_rapido(&image::DynamicImage::ImageRgba8(img), variante))
+}
+
 /// Valida uma chave de acesso (NF-e, NFC-e ou NFS-e nacional).
 #[wasm_bindgen]
 pub fn validar_chave(texto: &str) -> Result<String, JsValue> {

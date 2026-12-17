@@ -4,6 +4,7 @@ export const memory: WebAssembly.Memory;
 export const consolidar: (a: number, b: number) => [number, number, number, number];
 export const detectar_formato: (a: number, b: number) => [number, number, number, number];
 export const ler_qr: (a: number, b: number) => [number, number, number, number];
+export const ler_qr_quadro: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const ler_qr_rgba: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const texto_pdf: (a: number, b: number) => [number, number, number, number];
 export const url_autorizada: (a: number, b: number) => number;

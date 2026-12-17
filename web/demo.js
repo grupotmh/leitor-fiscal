@@ -1,6 +1,6 @@
-import init, { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada, validar_chave } from "./pkg/fiscal_wasm.js";
+import init, { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada, validar_chave, ler_qr_quadro } from "./pkg/fiscal_wasm.js";
 await init();
-const W = { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada, validar_chave };
+const W = { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada, validar_chave, ler_qr_quadro };
 // Demonstração local do leitor fiscal: tudo roda neste computador.
 // Não usa Supabase nem consulta a SEFAZ; a duplicidade é controlada no próprio navegador.
 const $ = (s) => document.querySelector(s);
@@ -100,10 +100,10 @@ async function consultar(url, chave) {
   }
 }
 
-async function analisar(file, prog) {
+async function analisar(file, prog, qrsExtra = []) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const info = JSON.parse(W.detectar_formato(bytes));
-  const textos = [], qrs = new Set();
+  const textos = [], qrs = new Set(qrsExtra);
   let canvasImagem = null;
   let previa = null;
   if (info.formato === "pdf") {
@@ -173,11 +173,24 @@ function mostrar(a, file) {
     ? `<div><span class="lab">Chave de acesso (válida)</span><b class="mono">${esc(ch.valor.replace(/(.{4})/g, "$1 ").trim())}</b></div>
        <div class="kv"><span>UF ${esc(ch.campos.uf || "—")}</span><span>Modelo ${esc(ch.campos.modelo || "NFS-e")}</span><span>Série ${esc(ch.campos.serie ?? "—")}</span><span>Nº ${esc(ch.campos.numero)}</span><span>${esc(String(ch.campos.mes).padStart(2, "0"))}/${esc(ch.campos.ano)}</span></div>`
     : `<div><span class="lab">Chave de acesso</span><b>não encontrada na foto</b></div>
-       <div class="digitar"><input id="f_chave" inputmode="numeric" autocomplete="off" placeholder="Digite os 44 números da chave (embaixo do “Consulte pela chave de acesso”)"><button type="button" id="usarChave">Usar chave</button></div>
+       <div class="digitar"><input id="f_chave" inputmode="numeric" autocomplete="off" placeholder="Digite os 44 números da chave ou cole o link do QR Code"><button type="button" id="usarChave">Usar chave</button></div>
        <div class="small muted" id="chaveMsg"></div>`;
   if (!ch) {
-    $("#usarChave").onclick = () => {
-      const v = $("#f_chave").value.replace(/\D/g, "");
+    $("#usarChave").onclick = async () => {
+      const bruto = $("#f_chave").value.trim();
+      if (/^https?:\/\//i.test(bruto)) {
+        // Link do QR Code (ex.: copiado da câmera do celular).
+        a.entrada.qr_conteudos = [...new Set([...a.entrada.qr_conteudos, bruto])];
+        let r2 = JSON.parse(W.consolidar(JSON.stringify(a.entrada)));
+        if (!r2.url_consulta) { $("#chaveMsg").textContent = "Esse link não é de uma SEFAZ oficial."; return; }
+        const dup = duplicado(r2.chave?.valor, a.info.sha256);
+        a.entrada.duplicado = !!dup; a.entrada.duplicado_detalhe = dup;
+        if (!dup) { $("#chaveMsg").textContent = "Consultando a página oficial…"; a.entrada.consulta = await consultar(r2.url_consulta, r2.chave?.valor ?? null); }
+        a.r = JSON.parse(W.consolidar(JSON.stringify(a.entrada)));
+        mostrar(a, file);
+        return;
+      }
+      const v = bruto.replace(/\D/g, "");
       try { W.validar_chave(v); } catch (e) {
         $("#chaveMsg").textContent = v.length !== 44 ? `A chave tem 44 números; você digitou ${v.length}.` : "Essa chave não confere (dígito verificador). Revise os números.";
         return;
@@ -221,14 +234,79 @@ function lista() {
     : `<p class="muted small">Nada lançado ainda.</p>`;
 }
 
-async function ler(file) {
+async function ler(file, qrsExtra = []) {
   $("#res").hidden = true; $("#msg").textContent = "";
-  try { atual = await analisar(file, (t) => ($("#prog").textContent = t)); mostrar(atual, file); $("#prog").textContent = ""; }
+  try { atual = await analisar(file, (t) => ($("#prog").textContent = t), qrsExtra); mostrar(atual, file); $("#prog").textContent = ""; }
   catch (e) { $("#prog").textContent = "Não consegui ler: " + (e?.message || e); }
   finally { $("#arquivo").value = ""; }
 }
 
+// Leitura ao vivo pela câmera, como a câmera do celular: vários quadros por
+// segundo, cada um com uma variação de imagem diferente. Achado o QR Code, a
+// pessoa fotografa o cupom inteiro; essa foto é o documento original anexado.
+const camera = { stream: null, qr: null, rodando: false, variante: 0 };
+const qrFiscal = (c) => /[?&]p=|chNFe=|\d{44}/.test(c);
+async function abrirCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) { $("#prog").textContent = "Este navegador não dá acesso à câmera. Use Escolher arquivo."; return; }
+  try {
+    camera.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  } catch (e) {
+    $("#prog").textContent = e?.name === "NotAllowedError" ? "A câmera foi bloqueada. Libere o acesso à câmera para este site nas configurações do navegador." : "Não consegui abrir a câmera: " + (e?.message || e);
+    return;
+  }
+  camera.qr = null; camera.rodando = true;
+  const v = $("#video"); v.srcObject = camera.stream; await v.play().catch(() => {});
+  $("#camera").hidden = false; $("#mira").classList.remove("ok");
+  $("#camMsg").textContent = "Aponte para o QR Code da nota";
+  const c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true });
+  const passo = () => {
+    if (!camera.rodando) return;
+    if (!camera.qr && v.videoWidth) {
+      // Área central (onde fica a mira), no máximo 900 px.
+      const lado = Math.min(v.videoWidth, v.videoHeight) * 0.85;
+      const k = Math.min(1, 900 / lado);
+      c.width = c.height = Math.round(lado * k);
+      x.drawImage(v, (v.videoWidth - lado) / 2, (v.videoHeight - lado) / 2 - v.videoHeight * 0.08, lado, lado, 0, 0, c.width, c.height);
+      const img = x.getImageData(0, 0, c.width, c.height);
+      let achados = [];
+      try { achados = JSON.parse(W.ler_qr_quadro(img.data, c.width, c.height, camera.variante++)); } catch {}
+      const fiscal = achados.find(qrFiscal);
+      if (fiscal) {
+        camera.qr = fiscal;
+        navigator.vibrate?.(80);
+        $("#mira").classList.add("ok");
+        $("#camMsg").textContent = "QR Code lido ✓ Agora enquadre o cupom inteiro e toque em Fotografar.";
+      } else if (achados.length) {
+        $("#camMsg").textContent = "Esse QR Code não é de nota fiscal. Aponte para o QR da nota.";
+      }
+    }
+    setTimeout(passo, 120);
+  };
+  passo();
+}
+function fecharCamera() {
+  camera.rodando = false;
+  camera.stream?.getTracks().forEach((t) => t.stop());
+  camera.stream = null;
+  $("#camera").hidden = true;
+}
+async function fotografar() {
+  const v = $("#video");
+  if (!v.videoWidth) return;
+  const c = document.createElement("canvas");
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext("2d").drawImage(v, 0, 0);
+  const qr = camera.qr;
+  fecharCamera();
+  const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.92));
+  const file = new File([blob], `nota-camera-${Date.now()}.jpg`, { type: "image/jpeg" });
+  ler(file, qr ? [qr] : []);
+}
+
 export function iniciar() {
+  $("#abrirCamera").onclick = abrirCamera;
+  $("#fecharCamera").onclick = fecharCamera;
+  $("#fotografar").onclick = fotografar;
   $("#f_pag").innerHTML = `<option value="">—</option>` + Object.entries(FORMAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
   $("#f_cat").innerHTML = CATEGORIAS.map((c) => `<option>${c}</option>`).join("");
   pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";

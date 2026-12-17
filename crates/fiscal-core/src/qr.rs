@@ -67,6 +67,26 @@ pub fn ler(img: &DynamicImage) -> Vec<String> {
     achados
 }
 
+/// Leitura rápida para quadros de vídeo da câmera: uma variação por quadro
+/// (0 = original, 1 = Otsu, 2 = binarização local). A câmera manda vários
+/// quadros por segundo, então cada um pode ser barato.
+pub fn ler_rapido(img: &DynamicImage, variante: u8) -> Vec<String> {
+    let mut g = img.to_luma8();
+    let maior = g.width().max(g.height());
+    if maior > 900 {
+        let k = 900.0 / maior as f32;
+        g = image::imageops::resize(&g, (g.width() as f32 * k) as u32, (g.height() as f32 * k) as u32, FilterType::Triangle);
+    }
+    match variante % 3 {
+        0 => decodificar(&g),
+        1 => decodificar(&binarizar_otsu(&g)),
+        _ => {
+            let raio = (g.width().min(g.height()) / 30).max(8);
+            decodificar(&binarizar_local(&g, raio, 10))
+        }
+    }
+}
+
 fn decodificar(g: &GrayImage) -> Vec<String> {
     let mut prep = rqrr::PreparedImage::prepare(g.clone());
     prep.detect_grids()

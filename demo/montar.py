@@ -16,8 +16,8 @@ inicio = tpl.index('<script type="module">')
 fim = tpl.index("</script>", inicio) + len("</script>")
 (raiz / "web/index.html").write_text(tpl[:inicio] + '<script type="module" src="./demo.js"></script>' + tpl[fim:])
 (raiz / "web/demo.js").write_text(
-    'import init, { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada, validar_chave } from "./pkg/fiscal_wasm.js";\n'
+    'import init, { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada, validar_chave, ler_qr_quadro } from "./pkg/fiscal_wasm.js";\n'
     "await init();\n"
-    "const W = { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada, validar_chave };\n"
+    "const W = { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada, validar_chave, ler_qr_quadro };\n"
     + app + "\niniciar();\n"
 )

@@ -80,6 +80,38 @@ export function ler_qr(bytes) {
 }
 
 /**
+ * Leitura rápida de um quadro da câmera (RGBA), uma variação por chamada.
+ * @param {Uint8Array | number[]} rgba
+ * @param {number} largura
+ * @param {number} altura
+ * @param {number} variante
+ * @returns {string}
+ */
+export function ler_qr_quadro(rgba, largura, altura, variante) {
+    let deferred6_0;
+    let deferred6_1;
+    try {
+        const val2 = +largura;
+        const val3 = +altura;
+        const val4 = +variante;
+        const ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.ler_qr_quadro(ptr0, len0, val2, val3, val4);
+        var ptr5 = ret[0];
+        var len5 = ret[1];
+        if (ret[3]) {
+            ptr5 = 0; len5 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred6_0 = ptr5;
+        deferred6_1 = len5;
+        return getStringFromWasm0(ptr5, len5);
+    } finally {
+        wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
+    }
+}
+
+/**
  * QR Codes de um `ImageData` de canvas (RGBA), sem recodificar em PNG.
  * @param {Uint8Array | number[]} rgba
  * @param {number} largura

@@ -49,6 +49,15 @@ details summary{cursor:pointer;font-weight:600;font-size:14px}pre{white-space:pr
 .avisos{font-size:13px;color:var(--muted)}
 .load{padding:60px 0;text-align:center;color:var(--muted)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+.ou{display:flex;align-items:center;gap:10px;color:var(--muted,#667085);font-size:13px;margin:12px 0 8px}.ou:before,.ou:after{content:"";flex:1;height:1px;background:var(--line,#e4e7ec)}
+.btn.cam{width:100%;justify-content:center;padding:14px;font-size:16px;border:1px solid var(--line,#e4e7ec);background:#fff;color:inherit;border-radius:12px;cursor:pointer;font-weight:600}
+.camera{position:fixed;inset:0;background:#000;z-index:50;display:flex;flex-direction:column}.camera[hidden]{display:none}
+.camera video{flex:1;width:100%;min-height:0;object-fit:cover}
+.mira{position:absolute;left:50%;top:42%;width:min(70vw,340px);aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.9);border-radius:18px;box-shadow:0 0 0 9999px rgba(0,0,0,.35);transition:border-color .2s}
+.mira.ok{border-color:#22c55e}
+.cam-bar{background:#111;color:#fff;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;text-align:center;font-size:15px}
+.cam-btns{display:flex;gap:10px}.cam-btns .btn{flex:1;justify-content:center;padding:13px;border-radius:12px;font-size:15px;cursor:pointer}
+.cam-btns .ghost{background:#2a2a2a;color:#fff;border:0}
 .digitar{display:flex;gap:8px;margin:8px 0 4px}.digitar input{flex:1;min-width:0;font:inherit;font-family:ui-monospace,Menlo,monospace;padding:8px 10px;border:1px solid #d0d5dd;border-radius:10px}.digitar button{font:inherit;padding:8px 14px;border-radius:10px;border:0;background:#111;color:#fff;cursor:pointer}
 </style>
 </head>
@@ -66,6 +75,8 @@ details summary{cursor:pointer;font-weight:600;font-size:14px}pre{white-space:pr
         <span class="btn pri">Escolher arquivo</span>
         <input id="arquivo" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp" hidden>
       </label>
+      <div class="ou"><span>ou</span></div>
+      <button type="button" class="btn cam" id="abrirCamera">📷 Ler o QR Code com a câmera</button>
       <div class="prog" id="prog" aria-live="polite"></div>
     </section>
 
@@ -100,6 +111,14 @@ details summary{cursor:pointer;font-weight:600;font-size:14px}pre{white-space:pr
     <section class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2>Lançados nesta demonstração</h2><button class="btn ghost" id="limpar" type="button">Limpar</button></div><div class="tw" id="lanc"></div></section>
   </div>
 </main>
+<div class="camera" id="camera" hidden>
+  <video id="video" playsinline muted autoplay></video>
+  <div class="mira" id="mira"></div>
+  <div class="cam-bar">
+    <div id="camMsg">Aponte para o QR Code da nota</div>
+    <div class="cam-btns"><button type="button" class="btn ghost" id="fecharCamera">Cancelar</button><button type="button" class="btn pri" id="fotografar">Fotografar o cupom</button></div>
+  </div>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script type="module" src="./demo.js"></script>

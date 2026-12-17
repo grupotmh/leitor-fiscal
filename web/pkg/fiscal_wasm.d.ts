@@ -18,6 +18,11 @@ export function detectar_formato(bytes: Uint8Array | number[]): string;
 export function ler_qr(bytes: Uint8Array | number[]): string;
 
 /**
+ * Leitura rápida de um quadro da câmera (RGBA), uma variação por chamada.
+ */
+export function ler_qr_quadro(rgba: Uint8Array | number[], largura: number, altura: number, variante: number): string;
+
+/**
  * QR Codes de um `ImageData` de canvas (RGBA), sem recodificar em PNG.
  */
 export function ler_qr_rgba(rgba: Uint8Array | number[], largura: number, altura: number): string;
@@ -44,6 +49,7 @@ export interface InitOutput {
     readonly consolidar: (a: number, b: number) => [number, number, number, number];
     readonly detectar_formato: (a: number, b: number) => [number, number, number, number];
     readonly ler_qr: (a: number, b: number) => [number, number, number, number];
+    readonly ler_qr_quadro: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly ler_qr_rgba: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly texto_pdf: (a: number, b: number) => [number, number, number, number];
     readonly url_autorizada: (a: number, b: number) => number;
