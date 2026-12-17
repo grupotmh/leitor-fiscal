@@ -44,8 +44,9 @@ export function formatarQtd(decimal) {
 
 // Cupom térmico fotografado: amplia até ~2000 px, passa para cinza e estica o
 // contraste (2% nas pontas). O Tesseract lê muito melhor assim.
-function prepararOcr(c) {
-  const k = Math.min(3, Math.max(1, 2000 / c.width));
+function prepararOcr(c, opcoes = {}) {
+  const { escala = null, esticar = true } = opcoes;
+  const k = escala ?? Math.min(3, Math.max(1, 2000 / c.width));
   const o = document.createElement("canvas");
   o.width = Math.round(c.width * k); o.height = Math.round(c.height * k);
   const x = o.getContext("2d", { willReadFrequently: true });
@@ -56,6 +57,7 @@ function prepararOcr(c) {
   const corte = (d.length / 4) / 50; let lo = 0, hi = 255, a = 0;
   while (lo < 255 && a + h[lo] <= corte) a += h[lo++];
   a = 0; while (hi > 0 && a + h[hi] <= corte) a += h[hi--];
+  if (!esticar) { lo = 0; hi = 255; }
   const esc = hi > lo ? 255 / (hi - lo) : 1;
   for (let i = 0; i < d.length; i += 4) { const v = Math.max(0, Math.min(255, (d[i] - lo) * esc)); d[i] = d[i + 1] = d[i + 2] = v; }
   x.putImageData(img, 0, 0);
@@ -85,15 +87,29 @@ export function criarLeitor(deps) {
   const { supabase, wasm, Tesseract, pdfjsLib, urlFuncao } = deps;
   let worker = null;
 
-  async function ocr(canvas, progresso) {
+  async function ocr(canvas, progresso, opcoes) {
     if (!worker) {
       progresso("Preparando o OCR em português (só na primeira vez)…");
       worker = await Tesseract.createWorker("por");
       // psm 4: uma coluna de texto com linhas de tamanhos variados (cupom).
       await worker.setParameters({ tessedit_pageseg_mode: "4" });
     }
-    const { data } = await worker.recognize(prepararOcr(canvas));
+    const { data } = await worker.recognize(prepararOcr(canvas, opcoes));
     return { texto: data.text || "", confianca: Math.max(0, Math.min(100, Math.round(data.confidence || 0))) };
+  }
+
+  // Foto sem QR legível e chave mal lida: o OCR em outro tamanho, sem esticar o
+  // contraste, às vezes acerta a linha da chave. Só a chave validada (dígito
+  // verificador) é aproveitada; o resto do texto continua o da 1ª leitura.
+  async function chaveEmOutraLeitura(canvas, entrada, progresso) {
+    for (const opcoes of [{ escala: 1.25, esticar: false }, { escala: 1, esticar: false }, { escala: 1.5, esticar: true }]) {
+      progresso("Procurando a chave de acesso em outra leitura…");
+      const t = await ocr(canvas, progresso, opcoes);
+      const teste = { ...entrada, textos: [...entrada.textos, { origem: "ocr", texto: t.texto, confianca: t.confianca, pagina: null }], consulta: null };
+      const r = JSON.parse(wasm.consolidar(JSON.stringify(teste)));
+      if (r.chave) return { origem: "ocr", texto: `Chave de acesso: ${r.chave.valor}`, confianca: t.confianca, pagina: null };
+    }
+    return null;
   }
 
   async function duplicidade(chave, sha256) {
@@ -143,6 +159,7 @@ export function criarLeitor(deps) {
     // 2. Texto, QR Code e OCR.
     const textos = [];
     const qrs = new Set();
+    let canvasImagem = null;
     if (info.formato === "pdf") {
       progresso("Lendo o texto do PDF…");
       const tp = JSON.parse(wasm.texto_pdf(bytes));
@@ -176,6 +193,7 @@ export function criarLeitor(deps) {
       progresso("Reconhecendo o texto (OCR)…");
       const t = await ocr(c, progresso);
       textos.push({ origem: "ocr", texto: t.texto, confianca: t.confianca, pagina: null });
+      canvasImagem = c;
     }
 
     const entrada = {
@@ -187,6 +205,13 @@ export function criarLeitor(deps) {
       duplicado_detalhe: null,
     };
     let r = JSON.parse(wasm.consolidar(JSON.stringify(entrada)));
+    if (!r.chave && canvasImagem) {
+      const k = await chaveEmOutraLeitura(canvasImagem, entrada, progresso);
+      if (k) {
+        textos.push(k);
+        r = JSON.parse(wasm.consolidar(JSON.stringify(entrada)));
+      }
+    }
 
     // 3. Duplicidade pela chave de acesso.
     const dup = await duplicidade(r.chave?.valor ?? null, info.sha256);

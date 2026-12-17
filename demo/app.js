@@ -55,8 +55,9 @@ function qrDe(c) {
 }
 // Cupom térmico fotografado: amplia até ~2000 px, passa para cinza e estica o
 // contraste (2% nas pontas). O Tesseract lê muito melhor assim.
-function prepararOcr(c) {
-  const k = Math.min(3, Math.max(1, 2000 / c.width));
+function prepararOcr(c, opcoes = {}) {
+  const { escala = null, esticar = true } = opcoes;
+  const k = escala ?? Math.min(3, Math.max(1, 2000 / c.width));
   const o = document.createElement("canvas");
   o.width = Math.round(c.width * k); o.height = Math.round(c.height * k);
   const x = o.getContext("2d", { willReadFrequently: true });
@@ -67,15 +68,16 @@ function prepararOcr(c) {
   const corte = (d.length / 4) / 50; let lo = 0, hi = 255, a = 0;
   while (lo < 255 && a + h[lo] <= corte) a += h[lo++];
   a = 0; while (hi > 0 && a + h[hi] <= corte) a += h[hi--];
+  if (!esticar) { lo = 0; hi = 255; }
   const esc = hi > lo ? 255 / (hi - lo) : 1;
   for (let i = 0; i < d.length; i += 4) { const v = Math.max(0, Math.min(255, (d[i] - lo) * esc)); d[i] = d[i + 1] = d[i + 2] = v; }
   x.putImageData(img, 0, 0);
   return o;
 }
 let worker = null;
-async function ocr(c, prog) {
+async function ocr(c, prog, opcoes) {
   if (!worker) { prog("Preparando o OCR em português (só na primeira vez, baixa uns 15 MB)…"); worker = await Tesseract.createWorker("por"); await worker.setParameters({ tessedit_pageseg_mode: "4" }); }
-  const alvo = prepararOcr(c);
+  const alvo = prepararOcr(c, opcoes);
   const { data } = await worker.recognize(alvo);
   return { texto: data.text || "", confianca: Math.max(0, Math.min(100, Math.round(data.confidence || 0))) };
 }
@@ -99,6 +101,7 @@ async function analisar(file, prog) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const info = JSON.parse(W.detectar_formato(bytes));
   const textos = [], qrs = new Set();
+  let canvasImagem = null;
   let previa = null;
   if (info.formato === "pdf") {
     prog("Lendo o texto do PDF…");
@@ -131,10 +134,21 @@ async function analisar(file, prog) {
     prog("Reconhecendo o texto (OCR)…");
     const t = await ocr(c, prog);
     textos.push({ origem: "ocr", texto: t.texto, confianca: t.confianca, pagina: null });
+    canvasImagem = c;
   }
   const entrada = { arquivo: { nome: file.name, formato: info.formato, tamanho: info.tamanho, sha256: info.sha256 }, textos, qr_conteudos: [...qrs], duplicado: false, duplicado_detalhe: null,
     consulta: null };
   let r = JSON.parse(W.consolidar(JSON.stringify(entrada)));
+  if (!r.chave && canvasImagem) {
+    // Foto sem QR legível: o OCR em outro tamanho às vezes acerta a linha da chave.
+    // Só a chave validada é aproveitada; o resto do texto fica o da 1ª leitura.
+    for (const opcoes of [{ escala: 1.25, esticar: false }, { escala: 1, esticar: false }, { escala: 1.5, esticar: true }]) {
+      prog("Procurando a chave de acesso em outra leitura…");
+      const t = await ocr(canvasImagem, prog, opcoes);
+      const rr = JSON.parse(W.consolidar(JSON.stringify({ ...entrada, textos: [...textos, { origem: "ocr", texto: t.texto, confianca: t.confianca, pagina: null }] })));
+      if (rr.chave) { textos.push({ origem: "ocr", texto: `Chave de acesso: ${rr.chave.valor}`, confianca: t.confianca, pagina: null }); r = JSON.parse(W.consolidar(JSON.stringify(entrada))); break; }
+    }
+  }
   const dup = duplicado(r.chave?.valor, info.sha256);
   entrada.duplicado = !!dup; entrada.duplicado_detalhe = dup;
   if (r.url_consulta && !dup) {
@@ -142,7 +156,7 @@ async function analisar(file, prog) {
     entrada.consulta = await consultar(r.url_consulta, r.chave?.valor ?? null);
   }
   r = JSON.parse(W.consolidar(JSON.stringify(entrada)));
-  return { r, info, previa, textos };
+  return { r, info, previa, textos, entrada };
 }
 
 let atual = null;
@@ -155,7 +169,23 @@ function mostrar(a, file) {
   $("#chave").innerHTML = ch
     ? `<div><span class="lab">Chave de acesso (válida)</span><b class="mono">${esc(ch.valor.replace(/(.{4})/g, "$1 ").trim())}</b></div>
        <div class="kv"><span>UF ${esc(ch.campos.uf || "—")}</span><span>Modelo ${esc(ch.campos.modelo || "NFS-e")}</span><span>Série ${esc(ch.campos.serie ?? "—")}</span><span>Nº ${esc(ch.campos.numero)}</span><span>${esc(String(ch.campos.mes).padStart(2, "0"))}/${esc(ch.campos.ano)}</span></div>`
-    : `<div><span class="lab">Chave de acesso</span><b>não encontrada</b></div>`;
+    : `<div><span class="lab">Chave de acesso</span><b>não encontrada na foto</b></div>
+       <div class="digitar"><input id="f_chave" inputmode="numeric" autocomplete="off" placeholder="Digite os 44 números da chave (embaixo do “Consulte pela chave de acesso”)"><button type="button" id="usarChave">Usar chave</button></div>
+       <div class="small muted" id="chaveMsg"></div>`;
+  if (!ch) {
+    $("#usarChave").onclick = () => {
+      const v = $("#f_chave").value.replace(/\D/g, "");
+      try { W.validar_chave(v); } catch (e) {
+        $("#chaveMsg").textContent = v.length !== 44 ? `A chave tem 44 números; você digitou ${v.length}.` : "Essa chave não confere (dígito verificador). Revise os números.";
+        return;
+      }
+      const dup = duplicado(v, a.info.sha256);
+      a.entrada.textos = a.entrada.textos.filter((t) => t.origem !== "usuario").concat({ origem: "usuario", texto: `Chave de acesso: ${v}`, confianca: 100, pagina: null });
+      a.entrada.duplicado = !!dup; a.entrada.duplicado_detalhe = dup;
+      a.r = JSON.parse(W.consolidar(JSON.stringify(a.entrada)));
+      mostrar(a, file);
+    };
+  }
   $("#qr").innerHTML = r.qr_codes.length
     ? `<span class="lab">QR Code lido</span><span class="mono small">${esc(r.qr_codes[0].conteudo.slice(0, 90))}${r.qr_codes[0].conteudo.length > 90 ? "…" : ""}</span>${r.url_consulta ? `<span class="small ok">Endereço oficial autorizado: ${esc(new URL(r.url_consulta).host)}</span>` : ""}`
     : `<span class="lab">QR Code</span><span class="small muted">não encontrado na imagem</span>`;

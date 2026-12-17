@@ -129,7 +129,24 @@ pub fn consolidar(e: EntradaConsolidacao) -> Resultado {
         .iter()
         .find_map(|q| q.chave.clone())
         .or_else(|| doc.chave.as_deref().and_then(|c| chave::validar(c).ok()))
-        .or_else(|| chave::encontrar(&texto_ocr).into_iter().next());
+        .or_else(|| {
+            // Chave digitada pelo funcionário (foto sem QR nem chave legíveis).
+            let digitada = e.textos.iter().filter(|t| t.origem == Origem::Usuario).find_map(|t| chave::encontrar(&t.texto).into_iter().next())?;
+            avisos.push("Chave de acesso digitada pelo funcionário. Confira com a nota.".into());
+            Some(digitada)
+        })
+        .or_else(|| chave::encontrar(&texto_ocr).into_iter().next())
+        .or_else(|| {
+            // Um dígito mal lido: recupera só se bater com CNPJ, série e número da própria nota.
+            let pistas = chave::Pistas {
+                cnpj: doc.cnpj.as_ref().map(|c| c.valor.clone()),
+                serie: doc.serie.as_ref().map(|c| c.valor),
+                numero: doc.numero.as_ref().map(|c| c.valor),
+            };
+            let c = chave::recuperar(&format!("{texto}\n{texto_ocr}"), &pistas)?;
+            avisos.push("A chave de acesso tinha um dígito mal lido e foi corrigida conferindo CNPJ, série e número da nota. Confira.".into());
+            Some(c)
+        });
     if let Some(c) = &chave {
         // Data ilegível ou de outro mês: procura no texto uma data do mês da chave.
         let (a, m) = c.ano_mes();
@@ -535,6 +552,20 @@ mod testes {
              <div>4126 1200 0000 0000 0191 6500 1000 0001 2311 2345 6780</div></body></html>"
         );
         sefaz::analisar_pagina(&html, "https://www.fazenda.pr.gov.br/nfce/qrcode?p=x", Some(CHAVE))
+    }
+
+    #[test]
+    fn chave_digitada_pelo_funcionario() {
+        let e = EntradaConsolidacao {
+            textos: vec![
+                TextoLido { origem: Origem::Ocr, texto: "POSTO TOP GAS LTDA\nDANFE NFC-e\nValor a Pagar R$ 335,24".into(), confianca: 60, pagina: None },
+                TextoLido { origem: Origem::Usuario, texto: "Chave de acesso: 4126 0303 0686 6100 0147 6500 2000 1484 5513 2689 4968".into(), confianca: 100, pagina: None },
+            ],
+            ..Default::default()
+        };
+        let r = consolidar(e);
+        assert_eq!(r.chave.unwrap().valor, "41260303068661000147650020001484551326894968");
+        assert!(r.avisos.iter().any(|a| a.contains("digitada")));
     }
 
     #[test]

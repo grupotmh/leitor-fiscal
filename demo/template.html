@@ -49,6 +49,7 @@ details summary{cursor:pointer;font-weight:600;font-size:14px}pre{white-space:pr
 .avisos{font-size:13px;color:var(--muted)}
 .load{padding:60px 0;text-align:center;color:var(--muted)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+.digitar{display:flex;gap:8px;margin:8px 0 4px}.digitar input{flex:1;min-width:0;font:inherit;font-family:ui-monospace,Menlo,monospace;padding:8px 10px;border:1px solid #d0d5dd;border-radius:10px}.digitar button{font:inherit;padding:8px 14px;border-radius:10px;border:0;background:#111;color:#fff;cursor:pointer}
 </style>
 </head>
 <body>
@@ -103,7 +104,7 @@ details summary{cursor:pointer;font-weight:600;font-size:14px}pre{white-space:pr
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script type="module">
 /*__GLUE__*/
-const W = { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada };
+const W = { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada, validar_chave };
 const b64 = "/*__WASM__*/";
 const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 initSync({ module: bin });

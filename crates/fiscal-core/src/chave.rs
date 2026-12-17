@@ -335,6 +335,9 @@ pub fn encontrar(texto: &str) -> Vec<ChaveAcesso> {
         seqs.push(seq);
     }
     for s in seqs.iter().filter(|s| s.len() >= 44) {
+        if !achadas.is_empty() {
+            break;
+        }
         let b = s.as_bytes();
         for tam in [50usize, 44] {
             if b.len() < tam {
@@ -350,7 +353,129 @@ pub fn encontrar(texto: &str) -> Vec<ChaveAcesso> {
             }
         }
     }
+    if achadas.is_empty() {
+        // Letras que o OCR confundiu com dígitos (O→0, I→1, S→5...).
+        for s in &seqs {
+            let d = so_digitos(s);
+            if d.len() >= 44 && d.len() * 10 >= s.len() * 9 {
+                for ini in 0..=(d.len() - 44) {
+                    if let Ok(c) = validar(&d[ini..ini + 44]) {
+                        if !achadas.iter().any(|a| a.valor == c.valor) {
+                            achadas.push(c);
+                        }
+                    }
+                }
+            }
+        }
+    }
     achadas
+}
+
+/// O que o próprio documento mostra fora da chave e serve para conferir uma
+/// correção: CNPJ do emitente, série e número.
+#[derive(Debug, Clone, Default)]
+pub struct Pistas {
+    pub cnpj: Option<String>,
+    pub serie: Option<u32>,
+    pub numero: Option<u64>,
+}
+
+/// Recupera a chave de NF-e/NFC-e com UM dígito lido errado, faltando ou
+/// sobrando. Só o dígito verificador não basta (quase toda posição teria uma
+/// troca que passa), então a correção precisa também bater com CNPJ, série e
+/// número impressos na nota, e ser a ÚNICA que passa. Senão, não arrisca.
+pub fn recuperar(texto: &str, pistas: &Pistas) -> Option<ChaveAcesso> {
+    let (Some(cnpj), Some(serie), Some(numero)) = (pistas.cnpj.as_deref(), pistas.serie, pistas.numero) else { return None };
+    let confere = |c: &ChaveAcesso| c.valor.get(6..20) == Some(cnpj) && num::<u32>(&c.valor[22..25]) == serie && num::<u64>(&c.valor[25..34]) == numero;
+    let mut seqs = Vec::new();
+    let mut seq = String::new();
+    let chars: Vec<char> = texto.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        if c.is_ascii_alphanumeric() {
+            seq.push(c.to_ascii_uppercase());
+        } else if matches!(c, ' ' | '.' | '-') && !seq.is_empty() && chars.get(i + 1).is_some_and(|n| n.is_ascii_alphanumeric()) {
+            continue;
+        } else if !seq.is_empty() {
+            seqs.push(std::mem::take(&mut seq));
+        }
+    }
+    if !seq.is_empty() {
+        seqs.push(seq);
+    }
+    let mut achadas: Vec<ChaveAcesso> = Vec::new();
+    for s in &seqs {
+        let d = so_digitos(s);
+        if !(43..=47).contains(&d.len()) || d.len() * 10 < s.len() * 9 {
+            continue;
+        }
+        let b = d.as_bytes();
+        let mut tentar = |v: Vec<u8>| {
+            if let Ok(c) = validar(&String::from_utf8(v).unwrap_or_default()) {
+                if confere(&c) && !achadas.iter().any(|a| a.valor == c.valor) {
+                    achadas.push(c);
+                }
+            }
+        };
+        match b.len() {
+            43 => (0..=43).for_each(|pos| (b'0'..=b'9').for_each(|g| { let mut v = b.to_vec(); v.insert(pos, g); tentar(v) })),
+            44 => (0..44).for_each(|pos| (b'0'..=b'9').filter(|g| *g != b[pos]).for_each(|g| { let mut v = b.to_vec(); v[pos] = g; tentar(v) })),
+            n => (0..=(n - 45)).for_each(|ini| (0..45).for_each(|pos| { let mut v = b[ini..ini + 45].to_vec(); v.remove(pos); tentar(v) })),
+        }
+    }
+    (achadas.len() == 1).then(|| achadas.remove(0))
+}
+
+/// Troca letras que o OCR costuma confundir com dígitos.
+fn so_digitos(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'O' | 'D' | 'Q' => '0',
+            'I' | 'L' | 'J' => '1',
+            'Z' => '2',
+            'S' => '5',
+            'G' => '6',
+            'T' => '7',
+            'B' => '8',
+            c => c,
+        })
+        .filter(|c| c.is_ascii_digit())
+        .collect()
+}
+
+#[cfg(test)]
+mod testes_reparo {
+    use super::*;
+
+    const CHAVE: &str = "41260303068661000147650020001484551326894968";
+
+    fn pistas() -> Pistas {
+        Pistas { cnpj: Some("03068661000147".into()), serie: Some(2), numero: Some(148455) }
+    }
+
+    #[test]
+    fn letra_no_lugar_de_numero() {
+        assert_eq!(encontrar("4126 O303 0686 61000147 6500 2000-1484 5513 2689 4968")[0].valor, CHAVE);
+    }
+
+    #[test]
+    fn um_digito_errado_faltando_ou_sobrando() {
+        assert!(encontrar("4126 0303 0686 6100 0147 6500 2000 1434 5513 2689 4968").is_empty());
+        for lida in [
+            "4126 0303 0686 6100 0147 6500 2000 1434 5513 2689 4968",
+            "4126 0303 0686 6100 0147 6500 2000 148 5513 2689 4968",
+            "4126 0303 0686 6100 0147 6500 2000 14884 5513 2689 4968",
+            "4126 0303 0636 6100 0147 6500 2000 1484 5513 2689 4968",
+        ] {
+            assert_eq!(recuperar(lida, &pistas()).map(|c| c.valor).as_deref(), Some(CHAVE), "{lida}");
+        }
+    }
+
+    #[test]
+    fn sem_pistas_ou_ambiguo_nao_arrisca() {
+        assert!(recuperar("4126 0303 0686 6100 0147 6500 2000 1434 5513 2689 4968", &Pistas::default()).is_none());
+        // Erro no código numérico (não coberto pelas pistas): várias correções possíveis.
+        assert!(recuperar("4126 0303 0686 6100 0147 6500 2000 1484 5573 2689 4968", &pistas()).is_none());
+    }
 }
 
 #[cfg(test)]
