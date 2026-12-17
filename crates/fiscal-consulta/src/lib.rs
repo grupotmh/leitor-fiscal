@@ -41,21 +41,11 @@ impl Config {
 }
 
 fn cliente(cfg: &Config) -> Result<reqwest::Client, String> {
-    let extras = cfg.dominios_extras.clone();
-    let politica = reqwest::redirect::Policy::custom(move |tentativa| {
-        if tentativa.previous().len() >= MAX_REDIRECIONAMENTOS {
-            tentativa.error("redirecionamentos demais")
-        } else if sefaz::url_autorizada(tentativa.url().as_str(), &extras).is_ok() {
-            tentativa.follow()
-        } else {
-            tentativa.error("redirecionamento para fora dos domínios fiscais oficiais")
-        }
-    });
     let mut b = reqwest::Client::builder()
         .use_rustls_tls()
         .https_only(true)
         .min_tls_version(reqwest::tls::Version::TLS_1_2)
-        .redirect(politica)
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(TEMPO_LIMITE)
         .connect_timeout(Duration::from_secs(4))
         .user_agent(cfg.user_agent.clone().unwrap_or_else(|| format!("leitor-fiscal/{} (consulta publica de documento fiscal)", env!("CARGO_PKG_VERSION"))));
@@ -77,20 +67,42 @@ pub async fn consultar(url: &str, chave_esperada: Option<&str>, cfg: &Config) ->
         Ok(c) => c,
         Err(e) => return ResultadoConsulta::Indisponivel { detalhe: e },
     };
-    let resp = match cli.get(u.clone()).header("Accept", "text/html,application/xhtml+xml").header("Accept-Language", "pt-BR,pt;q=0.9").send().await {
-        Ok(r) => r,
-        Err(e) => {
-            let detalhe = if e.is_timeout() {
-                "a SEFAZ não respondeu a tempo".to_string()
-            } else if e.is_redirect() {
-                "a página tentou redirecionar para fora dos domínios oficiais".to_string()
-            } else if e.is_connect() {
-                "não foi possível conectar com segurança ao site oficial".to_string()
-            } else {
-                format!("falha na consulta: {e}")
-            };
-            return ResultadoConsulta::Indisponivel { detalhe };
+    // Redirecionamentos seguidos à mão: cada destino é conferido na lista de
+    // domínios oficiais; "http://" de um domínio oficial vira "https://".
+    let mut atual = u;
+    let mut resp = None;
+    for _ in 0..=MAX_REDIRECIONAMENTOS {
+        let r = match cli.get(atual.clone()).header("Accept", "text/html,application/xhtml+xml").header("Accept-Language", "pt-BR,pt;q=0.9").send().await {
+            Ok(r) => r,
+            Err(e) => {
+                let detalhe = if e.is_timeout() {
+                    "a SEFAZ não respondeu a tempo".to_string()
+                } else if e.is_connect() {
+                    format!("não foi possível conectar com segurança a {}", atual.host_str().unwrap_or("?"))
+                } else {
+                    format!("falha na consulta: {e}")
+                };
+                return ResultadoConsulta::Indisponivel { detalhe };
+            }
+        };
+        if !r.status().is_redirection() {
+            resp = Some(r);
+            break;
         }
+        let Some(destino) = r.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()).and_then(|l| atual.join(l).ok()) else {
+            return ResultadoConsulta::Indisponivel { detalhe: "redirecionamento sem destino".into() };
+        };
+        let destino = sefaz::https_oficial(destino.as_str());
+        match sefaz::url_autorizada(&destino, &cfg.dominios_extras) {
+            Ok(d) => atual = d,
+            Err(_) => {
+                let host = reqwest::Url::parse(&destino).ok().and_then(|d| d.host_str().map(String::from)).unwrap_or(destino);
+                return ResultadoConsulta::Indisponivel { detalhe: format!("a página tentou redirecionar para fora dos domínios oficiais ({host})") };
+            }
+        }
+    }
+    let Some(resp) = resp else {
+        return ResultadoConsulta::Indisponivel { detalhe: "redirecionamentos demais".into() };
     };
     let final_url = resp.url().to_string();
     if sefaz::url_autorizada(&final_url, &cfg.dominios_extras).is_err() {

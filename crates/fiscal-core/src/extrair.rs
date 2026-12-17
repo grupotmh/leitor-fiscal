@@ -193,7 +193,15 @@ pub fn extrair(texto: &str, origem: Origem, confianca_base: u8) -> DadosDocument
     d.data_emissao = data_emissao(&norm).map(|(v, c)| Campo::novo(v, origem, conf(c)));
 
     if let Some((v, c)) = valor_total(&norm) {
-        d.valor_total = Some(Campo::novo(v, origem, conf(c)));
+        // Conferência: subtotal e pagamento costumam repetir o total. Se dois
+        // ou mais deles concordam num valor diferente, o OCR errou o total.
+        match valor_provavel(&norm) {
+            Some((p, n)) if n >= 2 && p != v => {
+                d.valor_total = Some(Campo::novo(p, origem, conf(60)));
+                d.avisos.push(format!("O total lido ({}) não bate com subtotal/pagamento; usado {}. Confira na nota.", crate::dinheiro::formatar_brl(v), crate::dinheiro::formatar_brl(p)));
+            }
+            _ => d.valor_total = Some(Campo::novo(v, origem, conf(c))),
+        }
     } else if let Some((v, n)) = valor_provavel(&norm) {
         // Sem o rótulo legível: usa o valor que mais se repete (subtotal,
         // pagamento, itens), com confiança baixa, para o funcionário conferir.
@@ -565,6 +573,13 @@ Consulte pela Chave de Acesso em
 4126 1200 0000 0000 0191 6500 1000 0001 2311 2345 6780
 NFC-e nº 000000123 Série 001 14/12/2026 12:47:10
 ";
+
+    #[test]
+    fn total_conferido_com_subtotal_e_pagamento() {
+        let t = "Subtotal R$ 145,00\nValor Total R$ 145,60\nTEF - VISA CREDITO - STONE 145,00\n";
+        let r = extrair(t, Origem::Ocr, 60);
+        assert_eq!(r.valor_total.unwrap().valor, d("145.00"));
+    }
 
     #[test]
     fn cupom_nfce() {
