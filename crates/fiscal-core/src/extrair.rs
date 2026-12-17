@@ -210,6 +210,12 @@ pub fn extrair(texto: &str, origem: Origem, confianca_base: u8) -> DadosDocument
     }
     d.desconto = desconto(&norm).map(|v| Campo::novo(v, origem, conf(80)));
     d.pagamentos = pagamentos(&norm);
+    // Uma forma de pagamento só, sem valor legível: é o total da nota.
+    if let ([p], Some(t)) = (d.pagamentos.as_mut_slice(), d.valor_total.as_ref()) {
+        if p.valor.is_none() {
+            p.valor = Some(t.valor);
+        }
+    }
     d.itens = itens(&norm, &mut d.avisos);
 
     conferir_soma(&mut d);
@@ -269,6 +275,16 @@ fn fornecedor(orig: &[String], norm: &[String], idx_doc: Option<usize>) -> Optio
             }
         }
     }
+    // Razão social perto do CNPJ (termina em LTDA, EIRELI, S/A, ME, EPP...).
+    let perto: Vec<usize> = match idx_doc {
+        Some(i) => (i.saturating_sub(3)..(i + 4).min(norm.len())).collect(),
+        None => (0..norm.len().min(12)).collect(),
+    };
+    for j in perto {
+        if tem_sufixo_empresa(&norm[j]) && parece_nome(&norm[j]) {
+            return Some(limpar_nome(&orig[j]));
+        }
+    }
     if let Some(i) = idx_doc {
         // Nome na mesma linha antes do "CNPJ".
         if let Some(p) = norm[i].find("CNPJ") {
@@ -284,6 +300,12 @@ fn fornecedor(orig: &[String], norm: &[String], idx_doc: Option<usize>) -> Optio
         }
     }
     norm.iter().take(6).position(|l| parece_nome(l)).map(|j| limpar_nome(&orig[j]))
+}
+
+fn tem_sufixo_empresa(l: &str) -> bool {
+    let l = l.trim_end_matches(['.', ' ', '|', '-']);
+    [" LTDA", " EIRELI", " S/A", " S.A", " SA", " ME", " EPP", " MEI", " SLU", " LTDA ME", " LTDA EPP"].iter().any(|s| l.ends_with(s))
+        || l.contains(" LTDA ")
 }
 
 fn limpar_nome(s: &str) -> String {
@@ -573,6 +595,14 @@ Consulte pela Chave de Acesso em
 4126 1200 0000 0000 0191 6500 1000 0001 2311 2345 6780
 NFC-e nº 000000123 Série 001 14/12/2026 12:47:10
 ";
+
+    #[test]
+    fn razao_social_perto_do_cnpj() {
+        let t = "a AUTO RETA\nHOGE\nPADARIA DU POSTO\nCNPJ: 58.514.412/0001-20 - IE: 9111514213\nPADARIA E CONVENIENCIA DU POSTO LTDA\nAV HERMES VISSOTO, 1.590 - CENTRO\nVALOR A PAGAR 43,00\nFORMA DE PAGAMENTO\nDinheiro 4300.\n";
+        let r = extrair(t, Origem::Ocr, 60);
+        assert_eq!(r.fornecedor.unwrap().valor, "PADARIA E CONVENIENCIA DU POSTO LTDA");
+        assert_eq!(r.pagamentos[0].valor, Some(d("43.00")));
+    }
 
     #[test]
     fn total_conferido_com_subtotal_e_pagamento() {

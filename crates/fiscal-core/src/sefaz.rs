@@ -21,6 +21,7 @@ use url::{Host, Url};
 /// da NF-e e do Portal Nacional da NFS-e. Vale o domínio e seus subdomínios.
 pub const DOMINIOS_FISCAIS: &[(&str, &str)] = &[
     ("AC", "sefaznet.ac.gov.br"),
+    ("AC", "sefaz.ac.gov.br"),
     ("AL", "sefaz.al.gov.br"),
     ("AM", "sefaz.am.gov.br"),
     ("AP", "sefaz.ap.gov.br"),
@@ -31,6 +32,7 @@ pub const DOMINIOS_FISCAIS: &[(&str, &str)] = &[
     ("GO", "sefaz.go.gov.br"),
     ("MA", "sefaz.ma.gov.br"),
     ("MG", "fazenda.mg.gov.br"),
+    ("MG", "sef.mg.gov.br"),
     ("MS", "sefaz.ms.gov.br"),
     ("MS", "dfe.ms.gov.br"),
     ("MT", "sefaz.mt.gov.br"),
@@ -40,13 +42,17 @@ pub const DOMINIOS_FISCAIS: &[(&str, &str)] = &[
     ("PE", "sefaz.pe.gov.br"),
     ("PI", "sefaz.pi.gov.br"),
     ("PR", "fazenda.pr.gov.br"),
+    ("PR", "sefa.pr.gov.br"),
     ("RJ", "fazenda.rj.gov.br"),
     ("RN", "set.rn.gov.br"),
+    ("RN", "sefaz.rn.gov.br"),
     ("RO", "sefin.ro.gov.br"),
+    ("RO", "sefaz.ro.gov.br"),
     ("RR", "sefaz.rr.gov.br"),
     ("RS", "sefaz.rs.gov.br"),
     ("SC", "sef.sc.gov.br"),
     ("SE", "sefaz.se.gov.br"),
+    ("SE", "nfce.se.gov.br"),
     ("SP", "fazenda.sp.gov.br"),
     ("TO", "sefaz.to.gov.br"),
     // Ambientes compartilhados e nacionais.
@@ -311,5 +317,37 @@ mod testes {
         let html = pagina("").replace("2345 6780", "2345 6799");
         let r = analisar_pagina(&html, "https://www.fazenda.pr.gov.br", Some(CHAVE));
         assert!(matches!(r, ResultadoConsulta::NaoEncontrado { .. }));
+    }
+}
+
+#[cfg(test)]
+mod testes_dominios_nfce {
+    use super::*;
+
+    /// Endereços de consulta de NFC-e impressos nos cupons de cada UF.
+    #[test]
+    fn todas_as_ufs() {
+        let urls = [
+            "https://www.sefaznet.ac.gov.br/nfce/qrcode", "https://www.sefaz.al.gov.br/nfce/qrcode",
+            "https://www.sefaz.ap.gov.br/nfce/nfcep.php", "https://sistemas.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp",
+            "https://nfe.sefaz.ba.gov.br/servicos/nfce/qrcode.aspx", "https://nfce.sefaz.ce.gov.br/pages/ShowNFCe.html",
+            "https://www.fazenda.df.gov.br/nfce/qrcode", "https://app.sefaz.es.gov.br/ConsultaNFCe/qrcode.aspx",
+            "https://nfe.sefaz.go.gov.br/nfeweb/sites/nfce/danfeNFCe", "https://www.nfce.sefaz.ma.gov.br/portal/consultarNFCe.jsp",
+            "https://portalsped.fazenda.mg.gov.br/portalnfce/sistema/qrcode.xhtml", "https://www.dfe.ms.gov.br/nfce/qrcode",
+            "https://www.sefaz.mt.gov.br/nfce/consultanfce", "https://appnfc.sefa.pa.gov.br/portal/view/consultas/nfce/nfceForm.seam",
+            "https://www.sefaz.pb.gov.br/nfce", "https://www.receita.pb.gov.br/nfce", "https://nfce.sefaz.pe.gov.br/nfce/consulta",
+            "https://www.sefaz.pi.gov.br/nfce/qrcode", "https://www.fazenda.pr.gov.br/nfce/qrcode",
+            "https://www4.fazenda.rj.gov.br/consultaNFCe/QRCode", "https://consultadfe.fazenda.rj.gov.br/consultaNFCe/QRCode",
+            "https://nfce.set.rn.gov.br/consultarNFCe.aspx", "https://www.nfce.sefin.ro.gov.br/consultanfce/consulta.jsp",
+            "https://www.sefaz.rr.gov.br/nfce/servlet/qrcode", "https://www.sefaz.rs.gov.br/NFCE/NFCE-COM.aspx",
+            "https://dfe-portal.svrs.rs.gov.br/nfce/qrcode", "https://sat.sef.sc.gov.br/nfce/consulta",
+            "https://www.nfce.se.gov.br/nfce/qrcode", "https://www.nfce.fazenda.sp.gov.br/qrcode",
+            "https://www.sefaz.to.gov.br/nfce/qrcode", "https://www.nfse.gov.br/consultapublica",
+        ];
+        for u in urls {
+            assert!(url_autorizada(u, &[]).is_ok(), "{u}");
+        }
+        assert!(url_autorizada("https://sefaz-falsa.com.br/nfce", &[]).is_err());
+        assert!(url_autorizada("https://fazenda.pr.gov.br.golpe.com/nfce", &[]).is_err());
     }
 }

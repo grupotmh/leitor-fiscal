@@ -38,11 +38,15 @@ pub fn ler(img: &DynamicImage) -> Vec<String> {
     }
     let bin = binarizar_otsu(&cinza);
     tentar(&bin, &mut achados);
+    if achados.is_empty() {
+        let raio = (cinza.width().min(cinza.height()) / 30).max(8);
+        tentar(&binarizar_local(&cinza, raio, 10), &mut achados);
+    }
     if !achados.is_empty() {
         return achados;
     }
     let (w, h) = cinza.dimensions();
-    for fator in [0.5f32, 0.75, 1.5] {
+    for fator in [1.5f32, 2.0, 0.75, 0.5] {
         let (nw, nh) = ((w as f32 * fator) as u32, (h as f32 * fator) as u32);
         if nw < 120 || nh < 120 || nw.max(nh) > LADO_MAXIMO * 2 {
             continue;
@@ -51,6 +55,10 @@ pub fn ler(img: &DynamicImage) -> Vec<String> {
         tentar(&r, &mut achados);
         if achados.is_empty() {
             tentar(&binarizar_otsu(&r), &mut achados);
+        }
+        if achados.is_empty() {
+            let raio = (r.width().min(r.height()) / 30).max(8);
+            tentar(&binarizar_local(&r, raio, 10), &mut achados);
         }
         if !achados.is_empty() {
             break;
@@ -63,9 +71,44 @@ fn decodificar(g: &GrayImage) -> Vec<String> {
     let mut prep = rqrr::PreparedImage::prepare(g.clone());
     prep.detect_grids()
         .into_iter()
-        .filter_map(|grid| grid.decode().ok().map(|(_, conteudo)| conteudo.trim().to_string()))
+        .filter_map(|grid| grid.decode().ok().map(|(_, conteudo)| limpar(&conteudo)))
         .filter(|c| !c.is_empty())
         .collect()
+}
+
+/// Tira espaços e caracteres invisíveis das pontas (alguns sistemas de caixa
+/// gravam um BOM U+FEFF antes do "http://").
+pub fn limpar(conteudo: &str) -> String {
+    conteudo
+        .trim_matches(|c: char| c.is_whitespace() || c.is_control() || matches!(c, '\u{feff}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}'))
+        .to_string()
+}
+
+/// Binarização local (média da vizinhança, via imagem integral): resiste a
+/// fundo com manchas, sombra e iluminação desigual.
+pub fn binarizar_local(g: &GrayImage, raio: u32, folga: i32) -> GrayImage {
+    let (w, h) = g.dimensions();
+    let largura = (w + 1) as usize;
+    let mut ii = vec![0u64; largura * (h + 1) as usize];
+    for y in 0..h {
+        let mut soma = 0u64;
+        for x in 0..w {
+            soma += u64::from(g.get_pixel(x, y).0[0]);
+            ii[(y as usize + 1) * largura + x as usize + 1] = ii[y as usize * largura + x as usize + 1] + soma;
+        }
+    }
+    let em = |x: u32, y: u32| ii[y as usize * largura + x as usize];
+    let mut out = g.clone();
+    for y in 0..h {
+        for x in 0..w {
+            let (x0, y0, x1, y1) = (x.saturating_sub(raio), y.saturating_sub(raio), (x + raio + 1).min(w), (y + raio + 1).min(h));
+            let soma = em(x1, y1) + em(x0, y0) - em(x1, y0) - em(x0, y1);
+            let media = (soma / u64::from((x1 - x0) * (y1 - y0))) as i32;
+            let v = i32::from(g.get_pixel(x, y).0[0]);
+            out.put_pixel(x, y, Luma([if v < media - folga { 0 } else { 255 }]));
+        }
+    }
+    out
 }
 
 /// Binarização global pelo limiar de Otsu.
@@ -101,4 +144,12 @@ pub fn binarizar_otsu(g: &GrayImage) -> GrayImage {
         *p = Luma([if p.0[0] > limiar { 255 } else { 0 }]);
     }
     out
+}
+
+#[cfg(test)]
+mod testes_limpeza {
+    #[test]
+    fn tira_bom() {
+        assert_eq!(super::limpar("\u{feff}http://www.fazenda.pr.gov.br/nfce/qrcode?p=1 \n"), "http://www.fazenda.pr.gov.br/nfce/qrcode?p=1");
+    }
 }

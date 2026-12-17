@@ -37,7 +37,8 @@ impl QrFiscal {
 
 /// Interpreta o conteúdo de um QR Code. Devolve `None` se não for fiscal.
 pub fn interpretar(conteudo: &str) -> Option<QrFiscal> {
-    let conteudo = conteudo.trim();
+    let limpo = crate::qr::limpar(conteudo);
+    let conteudo = limpo.as_str();
     let mut q = QrFiscal {
         conteudo: conteudo.to_string(),
         url: None,
