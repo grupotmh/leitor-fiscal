@@ -1,0 +1,22 @@
+[package]
+name = "fiscal-wasm"
+description = "Leitor fiscal em WebAssembly para o navegador do funcionário (QR Code, texto de PDF, chave, extração e status)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+fiscal-core = { path = "../fiscal-core" }
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen = "0.2"
+image = { version = "0.25", default-features = false }
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Os"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.3", features = ["wasm_js"] }

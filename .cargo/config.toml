@@ -1,0 +1,4 @@
+# O lopdf usa `rand` (via getrandom 0.3). No navegador, a fonte de aleatoriedade
+# é o crypto.getRandomValues, ligado por este backend.
+[target.wasm32-unknown-unknown]
+rustflags = ['--cfg', 'getrandom_backend="wasm_js"']

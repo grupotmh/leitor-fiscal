@@ -1,0 +1,23 @@
+[package]
+name = "fiscal-cli"
+description = "Linha de comando do leitor fiscal: lê PDF/PNG/JPEG/WebP com Tesseract (por) e pdftoppm."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "leitor-fiscal"
+path = "src/main.rs"
+
+[dependencies]
+fiscal-core = { path = "../fiscal-core" }
+fiscal-consulta = { path = "../fiscal-consulta" }
+serde.workspace = true
+serde_json.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[dev-dependencies]
+tempfile = "3"
+serde_json.workspace = true

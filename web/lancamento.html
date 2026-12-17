@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lançar despesa com nota fiscal</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f5f7,#0e0e0f);--card:light-dark(#fff,#18181a);--ink:light-dark(#141414,#ededee);--muted:light-dark(#5e5e63,#a0a0a6);--line:light-dark(#e3e3e7,#2b2b30);--accent:light-dark(#c8102e,#ff4d5e);--soft:light-dark(#fbe6e9,#3a1419);
+--ok:light-dark(#1f7a45,#5cc88a);--ok-s:light-dark(#e2f2e8,#163222);--warn:light-dark(#9a6206,#e7b04f);--warn-s:light-dark(#fbf0da,#33270f);--crit:light-dark(#9b1c1c,#f2837a);--crit-s:light-dark(#f7e1e1,#3a1a17);--info:light-dark(#2f5597,#8fb0ea);--info-s:light-dark(#e4eaf5,#17223a)}
+[hidden]{display:none!important}*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 18px 80px;display:flex;flex-direction:column;gap:18px}
+h1{font-size:26px;margin:0;letter-spacing:-.02em}h2{font-size:15px;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:28px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center;cursor:pointer}
+.drop.on{border-color:var(--accent);background:var(--soft)}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer;min-height:44px}
+.btn.pri{background:var(--ink);color:var(--card);border-color:var(--ink)}.btn:disabled{opacity:.5;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@media(max-width:640px){.grid{grid-template-columns:1fr}}
+label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600;color:var(--muted)}
+input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+input:focus,select:focus,textarea:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
+.full{grid-column:1/-1}.muted{color:var(--muted)}.small{font-size:13px}
+.status{border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.status b{font-size:16px}.s-confirmado_sefaz{background:var(--ok-s);color:var(--ok)}.s-dados_extraidos{background:var(--info-s);color:var(--info)}
+.s-divergencia_encontrada{background:var(--warn-s);color:var(--warn)}.s-revisao_manual{background:var(--crit-s);color:var(--crit)}
+.status ul{margin:0;padding-left:18px;color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}th{font-size:12px;color:var(--muted);font-weight:600}
+td.r,th.r{text-align:right}.scroll{overflow-x:auto}
+.orig{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.orig img{max-height:140px;border-radius:10px;border:1px solid var(--line)}
+.prog{font-size:14px;color:var(--muted);min-height:20px}
+.tag{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--bg);border:1px solid var(--line);font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <div><span class="muted small">Prestação de contas</span><h1>Lançar despesa com nota fiscal</h1></div>
+
+  <section class="card" id="login" hidden>
+    <h2>Entrar</h2>
+    <p class="muted small" style="margin:0">Use o e-mail da empresa. Você recebe um link de acesso.</p>
+    <div class="grid"><label>E-mail<input id="email" type="email" autocomplete="email"></label></div>
+    <div><button class="btn pri" id="entrar">Enviar link de acesso</button> <span class="muted small" id="loginMsg"></span></div>
+  </section>
+
+  <section class="card" id="anexo">
+    <label class="drop" id="drop" for="arquivo">
+      <b style="color:var(--ink);font-size:16px">Anexe a nota fiscal</b>
+      <span class="muted small">PDF, PNG, JPEG ou WebP, até 15 MB. NF-e, NFC-e (cupom) ou NFS-e.</span>
+      <span class="btn">Escolher arquivo ou tirar foto</span>
+      <input id="arquivo" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp" hidden>
+    </label>
+    <div class="prog" id="prog" aria-live="polite"></div>
+  </section>
+
+  <section class="card" id="resultado" hidden>
+    <div class="status" id="status"></div>
+    <div class="orig" id="orig"></div>
+    <form id="form" class="grid" autocomplete="off">
+      <label class="full">Descrição<input id="f_desc" required></label>
+      <label>Fornecedor<input id="f_forn"></label>
+      <label>CNPJ<input id="f_cnpj" inputmode="text"></label>
+      <label>Data da nota<input id="f_data" type="date" required></label>
+      <label>Valor total (R$)<input id="f_valor" inputmode="decimal" required placeholder="0,00"></label>
+      <label>Desconto (R$)<input id="f_desc_v" inputmode="decimal" placeholder="0,00"></label>
+      <label>Forma de pagamento<select id="f_pag"></select></label>
+      <label>Categoria<select id="f_cat"></select></label>
+      <label>Pagou com dinheiro próprio?<select id="f_proprio"><option value="nao">Não, cartão da empresa</option><option value="sim">Sim, quero reembolso</option></select></label>
+      <label class="full">Observação<textarea id="f_obs" rows="2"></textarea></label>
+      <div class="full"><button class="btn pri" id="salvar" type="submit">Lançar despesa</button> <span class="small" id="msg" aria-live="polite"></span></div>
+    </form>
+    <div id="detalhes"></div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script type="module">
+import config from "./config.js";
+import init, * as wasm from "./pkg/fiscal_wasm.js";
+import { criarLeitor, formatarBRL, formatarQtd } from "./leitor-fiscal.js";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const FORMAS = { dinheiro: "Dinheiro", cartao_credito: "Cartão de crédito", cartao_debito: "Cartão de débito", pix: "PIX", vale_refeicao: "Vale-refeição", vale_alimentacao: "Vale-alimentação", transferencia: "Transferência", boleto: "Boleto", outros: "Outros" };
+const CATEGORIAS = ["Alimentação", "Hospedagem", "Combustível", "Pedágio", "Estacionamento", "Táxi / app", "Material de escritório", "Outros"];
+$("#f_pag").innerHTML = `<option value="">—</option>` + Object.entries(FORMAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+$("#f_cat").innerHTML = CATEGORIAS.map((c) => `<option>${c}</option>`).join("");
+
+await init();
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+const sb = supabase.createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY);
+const leitor = criarLeitor({ supabase: sb, wasm, Tesseract, pdfjsLib, urlFuncao: config.URL_FUNCAO_CONSULTA });
+let analise = null;
+
+const { data: sess } = await sb.auth.getSession();
+if (!sess?.session) {
+  $("#login").hidden = false;
+  $("#anexo").hidden = true;
+}
+$("#entrar").onclick = async () => {
+  const { error } = await sb.auth.signInWithOtp({ email: $("#email").value, options: { emailRedirectTo: location.href } });
+  $("#loginMsg").textContent = error ? error.message : "Link enviado. Abra o e-mail neste aparelho.";
+};
+
+const drop = $("#drop");
+["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("on"); }));
+["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("on"); }));
+drop.addEventListener("drop", (e) => e.dataTransfer.files[0] && ler(e.dataTransfer.files[0]));
+$("#arquivo").onchange = (e) => e.target.files[0] && ler(e.target.files[0]);
+
+async function ler(file) {
+  $("#resultado").hidden = true;
+  $("#msg").textContent = "";
+  try {
+    analise = await leitor.analisar(file, (t) => ($("#prog").textContent = t));
+    mostrar(analise, file);
+  } catch (e) {
+    $("#prog").textContent = e.message || String(e);
+  } finally {
+    $("#arquivo").value = "";
+  }
+}
+
+function mostrar(a, file) {
+  const r = a.resultado, l = r.lancamento;
+  $("#status").className = `status s-${r.status}`;
+  $("#status").innerHTML = `<b>${esc(r.status_descricao)}</b>
+    <span class="small">${esc([r.tipo, r.chave ? "chave " + r.chave.valor.replace(/(.{4})/g, "$1 ").trim() : "sem chave de acesso"].filter(Boolean).join(" · "))}</span>
+    ${r.motivos.length ? `<ul class="small">${r.motivos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}`;
+  $("#f_desc").value = l.descricao || "";
+  $("#f_forn").value = l.fornecedor || "";
+  $("#f_cnpj").value = l.cnpj || "";
+  $("#f_data").value = l.data || "";
+  $("#f_valor").value = formatarBRL(l.valor);
+  $("#f_desc_v").value = l.desconto && l.desconto !== "0" && l.desconto !== "0.00" ? formatarBRL(l.desconto) : "";
+  $("#f_pag").value = l.forma_pagamento || "";
+  $("#f_cat").value = CATEGORIAS.includes(l.categoria) ? l.categoria : "Outros";
+  $("#salvar").disabled = r.bloqueado;
+
+  const url = URL.createObjectURL(file);
+  $("#orig").innerHTML = (file.type.startsWith("image/") ? `<img src="${url}" alt="Nota anexada">` : `<span class="tag">PDF</span>`) +
+    `<span class="small muted">Original guardado sem alterações · SHA-256 ${esc(a.arquivo.sha256.slice(0, 12))}…</span> <button class="btn" type="button" id="abrirOrig">Abrir original</button>`;
+  $("#abrirOrig").onclick = async () => { const u = await leitor.linkOriginal(a.arquivo.caminho); if (u) window.open(u, "_blank", "noopener"); };
+
+  const d = r.dados;
+  const div = r.divergencias.length ? `<h2>Diferenças entre a nota e a página oficial</h2><div class="scroll"><table><thead><tr><th>Campo</th><th>Na nota</th><th>Oficial</th></tr></thead><tbody>${r.divergencias.map((x) => `<tr><td>${esc(x.campo)}${x.grave ? " <span class='tag'>grave</span>" : ""}</td><td>${esc(x.no_documento)}</td><td>${esc(x.oficial)}</td></tr>`).join("")}</tbody></table></div>` : "";
+  const itens = d.itens.length ? `<h2>Itens</h2><div class="scroll"><table><thead><tr><th>Descrição</th><th class="r">Qtd</th><th class="r">Unitário</th><th class="r">Total</th></tr></thead><tbody>${d.itens.map((i) => `<tr><td>${esc(i.descricao)}</td><td class="r">${esc(formatarQtd(i.quantidade))} ${esc(i.unidade ?? "")}</td><td class="r">${esc(formatarBRL(i.valor_unitario))}</td><td class="r">${esc(formatarBRL(i.valor_total))}</td></tr>`).join("")}</tbody></table></div>` : "";
+  const avisos = r.avisos.length ? `<div class="small muted">${r.avisos.map((x) => `<div>• ${esc(x)}</div>`).join("")}</div>` : "";
+  $("#detalhes").innerHTML = div + itens + avisos;
+  $("#resultado").hidden = false;
+  $("#prog").textContent = "";
+}
+
+$("#form").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!analise) return;
+  $("#salvar").disabled = true;
+  $("#msg").textContent = "Salvando…";
+  try {
+    const r = await leitor.salvar(analise, {
+      descricao: $("#f_desc").value.trim(),
+      categoria: $("#f_cat").value,
+      fornecedor: $("#f_forn").value.trim(),
+      cnpj: $("#f_cnpj").value.trim(),
+      data: $("#f_data").value,
+      valor: $("#f_valor").value,
+      desconto: $("#f_desc_v").value,
+      forma_pagamento: $("#f_pag").value,
+      pago_com_dinheiro_proprio: $("#f_proprio").value === "sim",
+      observacao: $("#f_obs").value.trim(),
+    });
+    $("#msg").textContent = r.status === analise.resultado.status ? "Despesa lançada." : "Despesa lançada para revisão manual (o valor foi alterado em relação ao confirmado).";
+    analise = null;
+  } catch (err) {
+    $("#msg").textContent = err.message;
+    $("#salvar").disabled = false;
+  }
+};
+</script>
+</body>
+</html>

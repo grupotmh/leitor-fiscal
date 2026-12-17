@@ -1,0 +1,21 @@
+# Netlify: site estático em web/ e a função Rust de consulta oficial.
+[build]
+  publish = "web"
+  # O WebAssembly (web/pkg) é gerado antes do deploy com:
+  #   wasm-pack build crates/fiscal-wasm --target web --release --out-dir ../../web/pkg
+  command = "true"
+
+[functions]
+  directory = "netlify/functions"
+
+[build.environment]
+  # Rust nas funções da Netlify ainda é recurso experimental.
+  NETLIFY_EXPERIMENTAL_BUILD_RUST_SOURCE = "true"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://*.supabase.co https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' blob: data: https://*.supabase.co; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Content-Type-Options = "nosniff"
+    Permissions-Policy = "camera=(self)"

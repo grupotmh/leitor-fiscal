@@ -1,0 +1,19 @@
+[package]
+name = "consulta-fiscal"
+description = "Função Netlify: consulta a página pública oficial do QR Code para o leitor fiscal."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fiscal-core = { path = "../../../crates/fiscal-core" }
+fiscal-consulta = { path = "../../../crates/fiscal-consulta" }
+lambda_runtime = "0.13"
+aws_lambda_events = { version = "0.15", default-features = false, features = ["apigw"] }
+http = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+hmac = "0.12"
+sha2 = "0.10"

@@ -1,0 +1,15 @@
+[package]
+name = "fiscal-consulta"
+description = "Consulta segura da página pública oficial (SEFAZ / portal da NFS-e) indicada no QR Code."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fiscal-core = { path = "../fiscal-core" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli", "stream"] }
+futures-util = { version = "0.3", default-features = false }
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

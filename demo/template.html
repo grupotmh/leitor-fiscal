@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leitor fiscal · demonstração</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f5f7,#0e0e0f);--card:light-dark(#fff,#18181a);--ink:light-dark(#141414,#ededee);--muted:light-dark(#5e5e63,#a0a0a6);--line:light-dark(#e3e3e7,#2b2b30);--accent:light-dark(#c8102e,#ff4d5e);--soft:light-dark(#fbe6e9,#3a1419);
+--ok:light-dark(#1f7a45,#5cc88a);--ok-s:light-dark(#e2f2e8,#163222);--warn:light-dark(#9a6206,#e7b04f);--warn-s:light-dark(#fbf0da,#33270f);--crit:light-dark(#9b1c1c,#f2837a);--crit-s:light-dark(#f7e1e1,#3a1a17);--info:light-dark(#2f5597,#8fb0ea);--info-s:light-dark(#e4eaf5,#17223a);
+--shadow:0 1px 2px rgb(16 16 20/.04),0 6px 20px rgb(16 16 20/.05)}
+[hidden]{display:none!important}*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+header{background:var(--card);border-bottom:1px solid var(--line)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+.top{display:flex;align-items:center;gap:12px;padding:14px 0}
+.mark{width:34px;height:34px;border-radius:10px;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}
+.top b{font-size:16px}.top small{display:block;color:var(--muted);font-size:12px}
+.banner{margin:18px 0 0;background:var(--warn-s);color:var(--warn);border-radius:12px;padding:10px 14px;font-size:14px}
+main.wrap{padding-top:6px;padding-bottom:80px;display:flex;flex-direction:column;gap:18px}
+h1{font-size:28px;letter-spacing:-.022em;margin:18px 0 4px;line-height:1.15}h2{font-size:15px;margin:0}
+.lead{color:var(--muted);margin:0;max-width:70ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:14px}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:34px 20px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center;cursor:pointer;transition:background .15s,border-color .15s}
+.drop:hover,.drop.on{border-color:var(--accent);background:var(--soft)}
+.drop b{font-size:18px}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer;min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+.btn.pri{background:var(--ink);color:var(--card);border-color:var(--ink)}.btn:disabled{opacity:.55;cursor:not-allowed}.btn.ghost{border-color:transparent;color:var(--accent);background:none}
+.prog{color:var(--muted);font-size:14px;min-height:21px;text-align:center}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:18px;align-items:start}@media(max-width:860px){.cols{grid-template-columns:1fr}}
+.prev{width:100%;max-height:560px;object-fit:contain;border-radius:10px;border:1px solid var(--line);background:#fff}
+.lab{display:block;font-size:12px;color:var(--muted);font-weight:500}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;font-size:13px}
+.kv{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.kv span,.pill{font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px;background:var(--bg);border:1px solid var(--line);color:var(--ink)}
+.small{font-size:13px}.muted{color:var(--muted)}.ok{color:var(--ok);display:block;margin-top:4px}
+.status{border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+.st-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.st-top b{font-size:18px;margin-right:4px}
+.status ul{margin:0;padding-left:18px;color:var(--ink);font-size:14px}
+.s-confirmado_sefaz{background:var(--ok-s);color:var(--ok)}.s-dados_extraidos{background:var(--info-s);color:var(--info)}.s-divergencia_encontrada{background:var(--warn-s);color:var(--warn)}.s-revisao_manual{background:var(--crit-s);color:var(--crit)}
+.pill.s-confirmado_sefaz,.pill.s-dados_extraidos,.pill.s-divergencia_encontrada,.pill.s-revisao_manual{border-color:transparent}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@media(max-width:560px){.grid{grid-template-columns:1fr}}
+label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600;color:var(--muted)}
+.orig{font-weight:500;font-size:11.5px;color:var(--muted)}
+input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+input:focus,select:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
+.full{grid-column:1/-1}
+table{width:100%;border-collapse:collapse;font-size:14px}th{font-size:12px;font-weight:500;color:var(--muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}td{padding:10px;border-bottom:1px solid var(--line)}.r{text-align:right}
+.tw{overflow-x:auto}
+details summary{cursor:pointer;font-weight:600;font-size:14px}pre{white-space:pre-wrap;font-size:12px;background:var(--bg);border-radius:10px;padding:12px;max-height:360px;overflow:auto}
+.avisos{font-size:13px;color:var(--muted)}
+.load{padding:60px 0;text-align:center;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap top"><span class="mark">TX</span><div><b>Leitor fiscal</b><small>Grupo Taxcon · prestação de contas</small></div></div></header>
+<main class="wrap">
+  <div class="banner"><b>Demonstração:</b> a leitura roda neste aparelho e nada é salvo no Supabase. A consulta à SEFAZ acontece quando o site tem a função <i>consulta-fiscal</i> publicada.</div>
+  <div><h1>Lançar despesa com nota fiscal</h1><p class="lead">Anexe a nota. O leitor identifica NF-e, NFC-e ou NFS-e, valida a chave de acesso, lê o QR Code e o texto (com OCR em português quando é foto) e preenche o lançamento.</p></div>
+  <div class="load" id="carregando">Carregando o leitor…</div>
+  <div id="app" hidden style="display:flex;flex-direction:column;gap:18px">
+    <section class="card">
+      <label class="drop" id="drop" for="arquivo">
+        <b style="color:var(--ink)">Anexe a nota fiscal</b>
+        <span class="muted small" style="font-weight:500">PDF, PNG, JPEG ou WebP, até 15 MB · arraste aqui ou escolha</span>
+        <span class="btn pri">Escolher arquivo</span>
+        <input id="arquivo" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp" hidden>
+      </label>
+      <div class="prog" id="prog" aria-live="polite"></div>
+    </section>
+
+    <section id="res" hidden style="display:flex;flex-direction:column;gap:18px">
+      <div class="cols">
+        <div class="card">
+          <img id="prev" class="prev" alt="Nota anexada">
+          <div id="chave"></div>
+          <div id="qr"></div>
+        </div>
+        <div class="card">
+          <div class="status" id="status"></div>
+          <form id="form" class="grid" autocomplete="off">
+            <label class="full">Descrição<input id="f_desc"></label>
+            <label>Fornecedor <span id="o_forn"></span><input id="f_forn"></label>
+            <label>CNPJ <span id="o_cnpj"></span><input id="f_cnpj"></label>
+            <label>Data da nota <span id="o_data"></span><input id="f_data" type="date"></label>
+            <label>Valor total (R$) <span id="o_valor"></span><input id="f_valor" inputmode="decimal"></label>
+            <label>Desconto (R$)<input id="f_descv" inputmode="decimal" placeholder="0,00"></label>
+            <label>Forma de pagamento<select id="f_pag"></select></label>
+            <label class="full">Categoria<select id="f_cat"></select></label>
+            <div class="full" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="salvar" type="submit">Lançar despesa (demonstração)</button><span class="small" id="msg" aria-live="polite"></span></div>
+          </form>
+        </div>
+      </div>
+      <section class="card"><h2>Itens</h2><div class="tw" id="itens"></div><div class="avisos" id="avisos"></div>
+        <details><summary>Texto lido da nota</summary><pre id="texto"></pre></details>
+        <details><summary>Resultado completo (JSON)</summary><pre id="json"></pre></details>
+      </section>
+    </section>
+
+    <section class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2>Lançados nesta demonstração</h2><button class="btn ghost" id="limpar" type="button">Limpar</button></div><div class="tw" id="lanc"></div></section>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script type="module">
+/*__GLUE__*/
+const W = { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada };
+const b64 = "/*__WASM__*/";
+const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+initSync({ module: bin });
+/*__APP__*/
+iniciar();
+</script>
+</body>
+</html>
