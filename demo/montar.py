@@ -9,5 +9,15 @@ t = t.replace("/*__GLUE__*/", glue).replace("/*__WASM__*/", wasm).replace("/*__A
 saida = raiz / "demo/demo-leitor-fiscal.html"
 saida.write_text(t)
 print(saida, saida.stat().st_size)
-# A página inicial do site na Netlify é a demonstração.
-(raiz / "web/index.html").write_text(t)
+# No site (Netlify) a página não usa script embutido, por causa da política de
+# segurança (CSP): index.html carrega demo.js, que importa o WebAssembly de pkg/.
+tpl = (raiz / "demo/template.html").read_text()
+inicio = tpl.index('<script type="module">')
+fim = tpl.index("</script>", inicio) + len("</script>")
+(raiz / "web/index.html").write_text(tpl[:inicio] + '<script type="module" src="./demo.js"></script>' + tpl[fim:])
+(raiz / "web/demo.js").write_text(
+    'import init, { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada } from "./pkg/fiscal_wasm.js";\n'
+    "await init();\n"
+    "const W = { detectar_formato, texto_pdf, ler_qr_rgba, consolidar, url_autorizada };\n"
+    + app + "\niniciar();\n"
+)
