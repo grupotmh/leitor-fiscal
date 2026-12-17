@@ -253,23 +253,23 @@ function mostrar(a, file) {
   $("#res").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-// Nota confirmada na SEFAZ: gera o PDF com os dados da página oficial.
+// NFC-e confirmada na SEFAZ: gera o DANFE NFC-e com os dados da página oficial.
 let pdfAtual = null;
 async function prepararPdf(a) {
   const b = $("#pdf");
   if (pdfAtual?.url) URL.revokeObjectURL(pdfAtual.url);
   pdfAtual = null;
-  b.hidden = a.r.consulta?.resultado !== "encontrado";
+  b.hidden = a.r.consulta?.resultado !== "encontrado" || a.r.tipo !== "NFC-e";
   if (b.hidden) return;
-  b.disabled = true; b.textContent = "Gerando o PDF da nota…";
+  b.disabled = true; b.textContent = "Gerando o DANFE…";
   try {
-    const { gerarPdfNota } = await import("./comprovante-pdf.js");
-    const { blob, nome } = await gerarPdfNota(a.r, { consultadoEm: a.consultadoEm, sha256: a.info.sha256, nomeArquivo: a.nomeArquivo });
+    const { gerarDanfeNfce } = await import("./danfe-nfce.js");
+    const { blob, nome } = await gerarDanfeNfce(a.r, { textos: a.textos, consultadoEm: a.consultadoEm });
     pdfAtual = { blob, nome, url: URL.createObjectURL(blob) };
     a.pdf = pdfAtual;
-    b.disabled = false; b.textContent = "📄 Baixar PDF da nota";
+    b.disabled = false; b.textContent = "📄 Baixar DANFE (PDF)";
   } catch (e) {
-    b.disabled = true; b.textContent = "Não consegui gerar o PDF: " + (e?.message || e);
+    b.disabled = true; b.textContent = "Não consegui gerar o DANFE: " + (e?.message || e);
   }
 }
 function baixarPdf() {

@@ -155,6 +155,18 @@ pub struct DadosOficiais {
     /// Número do protocolo de autorização mostrado na página.
     #[serde(default)]
     pub protocolo: Option<String>,
+    /// Data e hora da autorização, como escrita na página (dd/mm/aaaa hh:mm:ss).
+    #[serde(default)]
+    pub autorizado_em: Option<String>,
+    /// Inscrição estadual do emitente.
+    #[serde(default)]
+    pub inscricao_estadual: Option<String>,
+    /// Identificação do consumidor como a página mostra; `None` = não identificado.
+    #[serde(default)]
+    pub consumidor: Option<String>,
+    /// Valor aproximado dos tributos (Lei 12.741/2012).
+    #[serde(default, with = "rust_decimal::serde::str_option")]
+    pub tributos: Option<rust_decimal::Decimal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -235,9 +247,40 @@ fn endereco_da_pagina(html: &str) -> Option<String> {
     textos.get(i + 1).filter(|t| t.chars().filter(|c| c.is_alphabetic()).count() >= 5 && !normalizar(t).contains("CNPJ")).cloned()
 }
 
-fn protocolo(texto_norm: &str) -> Option<String> {
-    let re = regex::Regex::new(r"PROTOCOLO( DE AUTORIZACAO)?:?\s*(\d{15})").ok()?;
-    re.captures(texto_norm).map(|c| c[2].to_string())
+fn protocolo(texto_norm: &str) -> Option<(String, Option<String>)> {
+    let re = regex::Regex::new(r"PROTOCOLO( DE AUTORIZACAO)?:?\s*(\d{15})\s*(?:-\s*)?(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}(?::\d{2})?)?").ok()?;
+    let c = re.captures(texto_norm)?;
+    let data = c.get(3).map(|d| d.as_str().split_whitespace().collect::<Vec<_>>().join(" ")).or_else(|| {
+        regex::Regex::new(r"DATA DE AUTORIZACAO:?\s*(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}(?::\d{2})?)").ok()?.captures(texto_norm).map(|d| d[1].to_string())
+    });
+    Some((c[2].to_string(), data))
+}
+
+fn inscricao_estadual(texto_norm: &str) -> Option<String> {
+    let re = regex::Regex::new(r"(?:INSCRICAO ESTADUAL|\bIE)\s*:?\s*(\d[\d.\-/]{5,})").ok()?;
+    re.captures(texto_norm).map(|c| c[1].trim_end_matches(['.', '-', '/']).to_string())
+}
+
+fn consumidor(texto_norm: &str) -> Option<String> {
+    if texto_norm.contains("CONSUMIDOR NAO IDENTIFICADO") {
+        return None;
+    }
+    let re = regex::Regex::new(r"CONSUMIDOR\s*[-:]?\s*((?:CPF|CNPJ|ID ESTRANGEIRO)\s*:?\s*[\d./\-]{11,18})").ok()?;
+    re.captures(texto_norm).map(|c| c[1].to_string())
+}
+
+fn tributos(texto_norm: &str) -> Option<rust_decimal::Decimal> {
+    let linhas: Vec<&str> = texto_norm.lines().collect();
+    let re = regex::Regex::new(r"(\d{1,3}(?:\.\d{3})*,\d{2})").ok()?;
+    for (i, l) in linhas.iter().enumerate() {
+        if l.contains("TRIBUTOS") && (l.contains("12.741") || l.contains("INCIDENTES") || l.contains("APROX")) {
+            let alvo = format!("{} {}", l.split("12.741").last().unwrap_or(l), linhas.get(i + 1).copied().unwrap_or(""));
+            if let Some(m) = re.find(&alvo) {
+                return crate::dinheiro::parse_dinheiro(m.as_str());
+            }
+        }
+    }
+    None
 }
 
 /// Razão social do emitente nos leiautes conhecidos das páginas públicas.
@@ -291,7 +334,11 @@ pub fn analisar_pagina(html: &str, url: &str, chave_esperada: Option<&str>) -> R
         situacao: situacao(&norm),
         chave_confere,
         endereco: endereco_da_pagina(html),
-        protocolo: protocolo(&norm),
+        protocolo: protocolo(&norm).map(|p| p.0),
+        autorizado_em: protocolo(&norm).and_then(|p| p.1),
+        inscricao_estadual: inscricao_estadual(&norm),
+        consumidor: consumidor(&norm),
+        tributos: tributos(&norm),
     })
 }
 
@@ -339,7 +386,7 @@ mod testes {
             <div id="totalNota"><div><label>Valor a pagar R$:</label><span class="totalNumb txtMax">109,80</span></div>
             <div><label>Cartão de Débito</label><span class="totalNumb">109,80</span></div></div>
             <div>Emissão: 14/12/2026 12:47:10</div>
-            <div>Situação: Autorizada</div><div>Protocolo: 141260000012345 14/12/2026 12:47:15</div>
+            <div>Situação: Autorizada</div><div>Protocolo: 141260000012345 14/12/2026 12:47:15</div><div>Inscrição Estadual: 9111514213</div><div>CONSUMIDOR NÃO IDENTIFICADO</div><div><label>Informação dos Tributos Totais Incidentes (Lei Federal 12.741/2012) R$</label><span>14,19</span></div>
             <span class="chave">4126 1200 0000 0000 0191 6500 1000 0001 2311 2345 6780</span>{extra}</body></html>"#
         )
     }
@@ -354,6 +401,10 @@ mod testes {
         assert_eq!(o.dados.fornecedor.as_ref().unwrap().valor, "RESTAURANTE SABOR DO OESTE LTDA");
         assert_eq!(o.endereco.as_deref(), Some("RUA DAS FLORES, 100, CENTRO, CASCAVEL, PR"));
         assert_eq!(o.protocolo.as_deref(), Some("141260000012345"));
+        assert_eq!(o.autorizado_em.as_deref(), Some("14/12/2026 12:47:15"));
+        assert_eq!(o.inscricao_estadual.as_deref(), Some("9111514213"));
+        assert_eq!(o.consumidor, None);
+        assert_eq!(o.tributos.map(|t| t.to_string()).as_deref(), Some("14.19"));
     }
 
     #[test]

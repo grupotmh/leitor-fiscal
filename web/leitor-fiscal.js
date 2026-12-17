@@ -253,23 +253,23 @@ export function criarLeitor(deps) {
     r = JSON.parse(wasm.consolidar(JSON.stringify(entrada)));
     if (r.status !== "confirmado_sefaz") confirmacao = null;
 
-    // 5. Nota confirmada: PDF com os dados da página oficial, guardado ao lado do original.
-    let comprovante = null;
-    if (r.consulta?.resultado === "encontrado") {
-      progresso("Gerando o PDF da nota…");
+    // 5. NFC-e confirmada: DANFE NFC-e com os dados da página oficial, guardado ao lado do original.
+    let danfe = null;
+    if (r.consulta?.resultado === "encontrado" && r.tipo === "NFC-e") {
+      progresso("Gerando o DANFE…");
       try {
-        const { gerarPdfNota } = await import("./comprovante-pdf.js");
-        const { blob, nome } = await gerarPdfNota(r, { consultadoEm: confirmacao?.consultado_em ? new Date(confirmacao.consultado_em) : new Date(), sha256: info.sha256, nomeArquivo: file.name });
-        const caminhoPdf = `${u.user.id}/comprovantes/${info.sha256}.pdf`;
+        const { gerarDanfeNfce } = await import("./danfe-nfce.js");
+        const { blob, nome } = await gerarDanfeNfce(r, { textos, consultadoEm: confirmacao?.consultado_em ? new Date(confirmacao.consultado_em) : new Date() });
+        const caminhoPdf = `${u.user.id}/danfe/${info.sha256}.pdf`;
         const up = await supabase.storage.from(BUCKET).upload(caminhoPdf, blob, { contentType: "application/pdf", upsert: false });
         if (up.error && !/exist|duplicate/i.test(up.error.message)) throw new Error(up.error.message);
-        comprovante = { caminho: caminhoPdf, nome, blob };
+        danfe = { caminho: caminhoPdf, nome, blob };
       } catch (e) {
-        console.warn("PDF da nota não gerado:", e);
+        console.warn("DANFE não gerado:", e);
       }
     }
     progresso("");
-    return { resultado: r, arquivo: { ...info, nome: file.name, caminho }, confirmacao, comprovante };
+    return { resultado: r, arquivo: { ...info, nome: file.name, caminho }, confirmacao, danfe };
   }
 
   /** Link temporário para abrir o original guardado. */
@@ -302,7 +302,7 @@ export function criarLeitor(deps) {
       arquivo_mime: analise.arquivo.mime,
       arquivo_tamanho: analise.arquivo.tamanho,
       arquivo_sha256: analise.arquivo.sha256,
-      comprovante_caminho: analise.comprovante?.caminho ?? null,
+      danfe_caminho: analise.danfe?.caminho ?? null,
       tipo: r.tipo,
       leiaute: r.leiaute,
       chave_acesso: r.chave?.valor ?? null,
