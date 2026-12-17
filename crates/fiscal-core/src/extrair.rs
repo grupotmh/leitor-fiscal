@@ -264,6 +264,14 @@ fn fornecedor(orig: &[String], norm: &[String], idx_doc: Option<usize>) -> Optio
     for (i, l) in norm.iter().enumerate() {
         for r in rotulos {
             if let Some(p) = l.find(r) {
+                // "NOME:" também aparece no bloco do consumidor e nas
+                // informações complementares: esse não é o fornecedor.
+                let antes = &norm[i.saturating_sub(3)..i];
+                if l.contains("CONSUMIDOR") || l.contains("CPF") || l.contains("DESTINAT") || l.contains("TOMADOR")
+                    || (r == "NOME:" && antes.iter().any(|a| a.contains("CONSUMIDOR") || a.contains("DESTINAT") || a.contains("TOMADOR")))
+                {
+                    continue;
+                }
                 let resto = orig[i].chars().skip(p + r.len()).collect::<String>();
                 let resto = resto.trim_start_matches([':', ' ', '-']).trim();
                 if resto.chars().filter(|c| c.is_alphabetic()).count() >= 3 {
@@ -595,6 +603,16 @@ Consulte pela Chave de Acesso em
 4126 1200 0000 0000 0191 6500 1000 0001 2311 2345 6780
 NFC-e nº 000000123 Série 001 14/12/2026 12:47:10
 ";
+
+    #[test]
+    fn nome_do_consumidor_nao_e_fornecedor() {
+        let t = "POSTO CANAL CAPITAL VERDE\nPOSTO CANAL CAPITAL VERDE LTDA\nCNPJ: 04.675.614/0001-24 IE: 9030924751\nValor a Pagar R$ 343,81\nCONSUMIDOR NAO IDENTIFICADO\nNOME: VENDA A CONSUMIDOR\nCPF/CNPJ:\n";
+        let r = extrair(t, Origem::Ocr, 60);
+        assert_eq!(r.fornecedor.unwrap().valor, "POSTO CANAL CAPITAL VERDE LTDA");
+        let t2 = "VENDA A CONSUMIDOR;CPF/CNPJ: ;PLACA: KM:0;;#B:9\nPOSTO CANAL CAPITAL VERDE LTDA\nCNPJ: 04.675.614/0001-24\nValor a pagar R$: 343,81\nNome: VENDA A CONSUMIDOR\n";
+        let r2 = extrair(t2, Origem::Oficial, 100);
+        assert_eq!(r2.fornecedor.unwrap().valor, "POSTO CANAL CAPITAL VERDE LTDA");
+    }
 
     #[test]
     fn razao_social_perto_do_cnpj() {

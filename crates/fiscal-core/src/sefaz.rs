@@ -220,6 +220,22 @@ fn situacao(texto_norm: &str) -> Option<String> {
 }
 
 /// Lê a página pública oficial já baixada.
+/// Razão social do emitente nos leiautes conhecidos das páginas públicas.
+fn emitente_da_pagina(html: &str) -> Option<String> {
+    let doc = Html::parse_document(html);
+    for sel in ["#u20", ".txtTopo", "#conteudo .txtCenter .txtTopo", "#NFe h4", ".NFCCabecalho_SubTitulo", "#lblRazaoSocial", "#emitente .razao"] {
+        let Ok(s) = Selector::parse(sel) else { continue };
+        if let Some(el) = doc.select(&s).next() {
+            let t = el.text().collect::<Vec<_>>().join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+            let n = normalizar(&t);
+            if t.chars().filter(|c| c.is_alphabetic()).count() >= 3 && !n.contains("CONSUMIDOR") && !n.contains("DOCUMENTO AUXILIAR") && !n.contains("NOTA FISCAL") {
+                return Some(t);
+            }
+        }
+    }
+    None
+}
+
 pub fn analisar_pagina(html: &str, url: &str, chave_esperada: Option<&str>) -> ResultadoConsulta {
     let texto = html_para_texto(html);
     let norm = normalizar(&texto);
@@ -241,6 +257,11 @@ pub fn analisar_pagina(html: &str, url: &str, chave_esperada: Option<&str>) -> R
     }
     let mut dados = extrair(&texto, Origem::Oficial, 100);
     dados.chave = chave_esperada.map(str::to_string).or_else(|| chaves.first().map(|k| k.valor.clone()));
+    // Nas páginas padrão (SVRS, PR e várias UFs) a razão social do emitente
+    // fica num elemento próprio; ele vale mais que a busca no texto.
+    if let Some(nome) = emitente_da_pagina(html) {
+        dados.fornecedor = Some(crate::tipos::Campo::novo(nome, Origem::Oficial, 95));
+    }
     if dados.valor_total.is_none() {
         return ResultadoConsulta::NaoEncontrado { url: url.to_string(), detalhe: "a página oficial não trouxe o valor total".into() };
     }
