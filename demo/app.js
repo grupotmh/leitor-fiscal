@@ -110,7 +110,9 @@ async function ocr(c, prog, opcoes) {
 
 // Consulta pela função da Netlify publicada junto com esta página. Aberta
 // direto do computador (file://) ou sem a função, a consulta fica indisponível.
+let ultimaConsultaEm = null;
 async function consultar(url, chave) {
+  ultimaConsultaEm = new Date();
   if (location.protocol === "file:") return { resultado: "indisponivel", detalhe: "página aberta direto do computador; publique na Netlify com a função consulta-fiscal" };
   try {
     const resp = await fetch("/.netlify/functions/consulta-fiscal", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url, chave }) });
@@ -182,7 +184,7 @@ async function analisar(file, prog, qrsExtra = []) {
     entrada.consulta = await consultar(r.url_consulta, r.chave?.valor ?? null);
   }
   r = JSON.parse(W.consolidar(JSON.stringify(entrada)));
-  return { r, info, previa, textos, entrada };
+  return { r, info, previa, textos, entrada, consultadoEm: ultimaConsultaEm, nomeArquivo: file.name };
 }
 
 let atual = null;
@@ -208,7 +210,7 @@ function mostrar(a, file) {
         if (!r2.url_consulta) { $("#chaveMsg").textContent = "Esse link não é de uma SEFAZ oficial."; return; }
         const dup = duplicado(r2.chave?.valor, a.info.sha256);
         a.entrada.duplicado = !!dup; a.entrada.duplicado_detalhe = dup;
-        if (!dup) { $("#chaveMsg").textContent = "Consultando a página oficial…"; a.entrada.consulta = await consultar(r2.url_consulta, r2.chave?.valor ?? null); }
+        if (!dup) { $("#chaveMsg").textContent = "Consultando a página oficial…"; a.entrada.consulta = await consultar(r2.url_consulta, r2.chave?.valor ?? null); a.consultadoEm = ultimaConsultaEm; }
         a.r = JSON.parse(W.consolidar(JSON.stringify(a.entrada)));
         mostrar(a, file);
         return;
@@ -246,8 +248,35 @@ function mostrar(a, file) {
   $("#avisos").innerHTML = r.avisos.length ? r.avisos.map((x) => `<div>• ${esc(x)}</div>`).join("") : "";
   $("#texto").textContent = a.textos.map((t) => `[${ORIGEM[t.origem]}${t.origem === "ocr" ? " " + t.confianca + "%" : ""}]\n${t.texto}`).join("\n\n");
   $("#json").textContent = JSON.stringify(r, null, 2);
+  prepararPdf(a);
   $("#res").hidden = false;
   $("#res").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// Nota confirmada na SEFAZ: gera o PDF com os dados da página oficial.
+let pdfAtual = null;
+async function prepararPdf(a) {
+  const b = $("#pdf");
+  if (pdfAtual?.url) URL.revokeObjectURL(pdfAtual.url);
+  pdfAtual = null;
+  b.hidden = a.r.consulta?.resultado !== "encontrado";
+  if (b.hidden) return;
+  b.disabled = true; b.textContent = "Gerando o PDF da nota…";
+  try {
+    const { gerarPdfNota } = await import("./comprovante-pdf.js");
+    const { blob, nome } = await gerarPdfNota(a.r, { consultadoEm: a.consultadoEm, sha256: a.info.sha256, nomeArquivo: a.nomeArquivo });
+    pdfAtual = { blob, nome, url: URL.createObjectURL(blob) };
+    a.pdf = pdfAtual;
+    b.disabled = false; b.textContent = "📄 Baixar PDF da nota";
+  } catch (e) {
+    b.disabled = true; b.textContent = "Não consegui gerar o PDF: " + (e?.message || e);
+  }
+}
+function baixarPdf() {
+  if (!pdfAtual) return;
+  const l = document.createElement("a");
+  l.href = pdfAtual.url; l.download = pdfAtual.nome; l.rel = "noopener";
+  document.body.appendChild(l); l.click(); l.remove();
 }
 
 function lista() {
@@ -329,6 +358,7 @@ async function fotografar() {
 
 export function iniciar() {
   $("#abrirCamera").onclick = abrirCamera;
+  $("#pdf").onclick = baixarPdf;
   $("#fecharCamera").onclick = fecharCamera;
   $("#fotografar").onclick = fotografar;
   $("#f_pag").innerHTML = `<option value="">—</option>` + Object.entries(FORMAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");

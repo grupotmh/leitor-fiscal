@@ -67,7 +67,7 @@ td.r,th.r{text-align:right}.scroll{overflow-x:auto}
       <label>Categoria<select id="f_cat"></select></label>
       <label>Pagou com dinheiro próprio?<select id="f_proprio"><option value="nao">Não, cartão da empresa</option><option value="sim">Sim, quero reembolso</option></select></label>
       <label class="full">Observação<textarea id="f_obs" rows="2"></textarea></label>
-      <div class="full"><button class="btn pri" id="salvar" type="submit">Lançar despesa</button> <span class="small" id="msg" aria-live="polite"></span></div>
+      <div class="full"><button class="btn pri" id="salvar" type="submit">Lançar despesa</button> <button class="btn" id="pdf" type="button" hidden>📄 Baixar PDF da nota</button> <span class="small" id="msg" aria-live="polite"></span></div>
     </form>
     <div id="detalhes"></div>
   </section>
@@ -115,6 +115,7 @@ async function ler(file) {
   $("#msg").textContent = "";
   try {
     analise = await leitor.analisar(file, (t) => ($("#prog").textContent = t));
+    $("#pdf").hidden = !analise.comprovante;
     mostrar(analise, file);
   } catch (e) {
     $("#prog").textContent = e.message || String(e);
@@ -153,6 +154,14 @@ function mostrar(a, file) {
   $("#prog").textContent = "";
 }
 
+$("#pdf").onclick = () => {
+  const c = analise?.comprovante;
+  if (!c?.blob) return;
+  const url = URL.createObjectURL(c.blob);
+  const l = Object.assign(document.createElement("a"), { href: url, download: c.nome });
+  document.body.appendChild(l); l.click(); l.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
 $("#form").onsubmit = async (e) => {
   e.preventDefault();
   if (!analise) return;

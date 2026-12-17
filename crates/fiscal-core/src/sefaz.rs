@@ -149,6 +149,12 @@ pub struct DadosOficiais {
     pub situacao: Option<String>,
     /// A chave impressa na página bate com a chave esperada.
     pub chave_confere: bool,
+    /// Endereço do emitente como escrito na página.
+    #[serde(default)]
+    pub endereco: Option<String>,
+    /// Número do protocolo de autorização mostrado na página.
+    #[serde(default)]
+    pub protocolo: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -220,6 +226,20 @@ fn situacao(texto_norm: &str) -> Option<String> {
 }
 
 /// Lê a página pública oficial já baixada.
+/// Endereço do emitente: no leiaute padrão, o bloco de texto depois do CNPJ.
+fn endereco_da_pagina(html: &str) -> Option<String> {
+    let doc = Html::parse_document(html);
+    let sel = Selector::parse(".txtCenter .text, #conteudo .text, .text").ok()?;
+    let textos: Vec<String> = doc.select(&sel).map(|e| e.text().collect::<Vec<_>>().join(" ").split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    let i = textos.iter().position(|t| normalizar(t).contains("CNPJ"))?;
+    textos.get(i + 1).filter(|t| t.chars().filter(|c| c.is_alphabetic()).count() >= 5 && !normalizar(t).contains("CNPJ")).cloned()
+}
+
+fn protocolo(texto_norm: &str) -> Option<String> {
+    let re = regex::Regex::new(r"PROTOCOLO( DE AUTORIZACAO)?:?\s*(\d{15})").ok()?;
+    re.captures(texto_norm).map(|c| c[2].to_string())
+}
+
 /// Razão social do emitente nos leiautes conhecidos das páginas públicas.
 fn emitente_da_pagina(html: &str) -> Option<String> {
     let doc = Html::parse_document(html);
@@ -265,7 +285,14 @@ pub fn analisar_pagina(html: &str, url: &str, chave_esperada: Option<&str>) -> R
     if dados.valor_total.is_none() {
         return ResultadoConsulta::NaoEncontrado { url: url.to_string(), detalhe: "a página oficial não trouxe o valor total".into() };
     }
-    ResultadoConsulta::Encontrado(DadosOficiais { url: url.to_string(), dados, situacao: situacao(&norm), chave_confere })
+    ResultadoConsulta::Encontrado(DadosOficiais {
+        url: url.to_string(),
+        dados,
+        situacao: situacao(&norm),
+        chave_confere,
+        endereco: endereco_da_pagina(html),
+        protocolo: protocolo(&norm),
+    })
 }
 
 #[cfg(test)]
@@ -305,14 +332,14 @@ mod testes {
     fn pagina(extra: &str) -> String {
         format!(
             r#"<html><body><div id="u20" class="txtTopo">RESTAURANTE SABOR DO OESTE LTDA</div>
-            <div class="text">CNPJ: 00.000.000/0001-91</div>
+            <div class="text">CNPJ: 00.000.000/0001-91</div><div class="text">RUA DAS FLORES, 100, CENTRO, CASCAVEL, PR</div>
             <table id="tabResult"><tr><td><span class="txtTit">BUFFET LIVRE</span><span class="RCod">(Código: 001)</span>
             <span class="Rqtd">Qtde.:2</span><span class="RUN">UN: UN</span><span class="RvlUnit">Vl. Unit.: 54,90</span></td>
             <td><span class="valor">Vl. Total 109,80</span></td></tr></table>
             <div id="totalNota"><div><label>Valor a pagar R$:</label><span class="totalNumb txtMax">109,80</span></div>
             <div><label>Cartão de Débito</label><span class="totalNumb">109,80</span></div></div>
             <div>Emissão: 14/12/2026 12:47:10</div>
-            <div>Situação: Autorizada</div>
+            <div>Situação: Autorizada</div><div>Protocolo: 141260000012345 14/12/2026 12:47:15</div>
             <span class="chave">4126 1200 0000 0000 0191 6500 1000 0001 2311 2345 6780</span>{extra}</body></html>"#
         )
     }
@@ -325,6 +352,8 @@ mod testes {
         assert_eq!(o.dados.valor_total.as_ref().unwrap().valor.to_string(), "109.80");
         assert_eq!(o.dados.itens.len(), 1);
         assert_eq!(o.dados.fornecedor.as_ref().unwrap().valor, "RESTAURANTE SABOR DO OESTE LTDA");
+        assert_eq!(o.endereco.as_deref(), Some("RUA DAS FLORES, 100, CENTRO, CASCAVEL, PR"));
+        assert_eq!(o.protocolo.as_deref(), Some("141260000012345"));
     }
 
     #[test]
