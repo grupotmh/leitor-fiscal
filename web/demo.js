@@ -52,9 +52,35 @@ function canvasDe(w, h) {
   c.height = Math.max(1, Math.round(h * k));
   return c;
 }
-function qrDe(c) {
+// Leitor de QR mais forte (WeChat/OpenCV, ~2,5 MB), num Worker: só é baixado
+// quando o leitor rápido não acha um QR de nota. Aguenta foto torta, borrada e amassada.
+let _wechat = null, _wid = 0;
+const _pend = new Map();
+function qrForte(canvas) {
+  try {
+    if (!_wechat) {
+      _wechat = new Worker(new URL("./vendor/qr-wechat/worker.js", import.meta.url), { type: "module" });
+      _wechat.onmessage = (e) => { const p = _pend.get(e.data.id); if (p) { _pend.delete(e.data.id); p(e.data.textos || []); if (e.data.erro) console.warn("leitor de QR forte:", e.data.erro); } };
+      _wechat.onerror = (e) => { console.warn("leitor de QR forte indisponível", e.message); _pend.forEach((p) => p([])); _pend.clear(); };
+    }
+    const img = canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
+    const id = ++_wid;
+    return new Promise((ok) => {
+      _pend.set(id, ok);
+      setTimeout(() => { if (_pend.delete(id)) ok([]); }, 20000);
+      _wechat.postMessage({ id, data: img.data, width: img.width, height: img.height }, [img.data.buffer]);
+    });
+  } catch (e) {
+    console.warn("leitor de QR forte indisponível", e);
+    return Promise.resolve([]);
+  }
+}
+const ehQrFiscal = (c) => /[?&]p=|chNFe=|\d{44}/.test(c);
+async function qrDe(c) {
   const img = c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, c.width, c.height);
-  try { return JSON.parse(W.ler_qr_rgba(img.data, c.width, c.height)); } catch { return []; }
+  let r = [];
+  try { r = JSON.parse(W.ler_qr_rgba(img.data, c.width, c.height)); } catch {}
+  return r.some(ehQrFiscal) ? r : r.concat(await qrForte(c));
 }
 // Cupom térmico fotografado: amplia até ~2000 px, passa para cinza e estica o
 // contraste (2% nas pontas). O Tesseract lê muito melhor assim.
@@ -123,7 +149,7 @@ async function analisar(file, prog, qrsExtra = []) {
       ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
       await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: esc1 * (c.width / vp.width) }) }).promise;
       if (n === 1) previa = c.toDataURL("image/jpeg", 0.8);
-      qrDe(c).forEach((q) => qrs.add(q));
+      (await qrDe(c)).forEach((q) => qrs.add(q));
       if (precisaOcr) { prog(`Reconhecendo o texto da página ${n} (OCR)…`); const t = await ocr(c, prog); textos.push({ origem: "ocr", texto: t.texto, confianca: t.confianca, pagina: n }); }
     }
   } else {
@@ -133,7 +159,7 @@ async function analisar(file, prog, qrsExtra = []) {
     c.getContext("2d", { willReadFrequently: true }).drawImage(bmp, 0, 0, c.width, c.height);
     previa = c.toDataURL("image/jpeg", 0.8);
     prog("Procurando QR Code…");
-    qrDe(c).forEach((q) => qrs.add(q));
+    (await qrDe(c)).forEach((q) => qrs.add(q));
     prog("Reconhecendo o texto (OCR)…");
     const t = await ocr(c, prog);
     textos.push({ origem: "ocr", texto: t.texto, confianca: t.confianca, pagina: null });
@@ -245,7 +271,6 @@ async function ler(file, qrsExtra = []) {
 // segundo, cada um com uma variação de imagem diferente. Achado o QR Code, a
 // pessoa fotografa o cupom inteiro; essa foto é o documento original anexado.
 const camera = { stream: null, qr: null, rodando: false, variante: 0 };
-const qrFiscal = (c) => /[?&]p=|chNFe=|\d{44}/.test(c);
 async function abrirCamera() {
   if (!navigator.mediaDevices?.getUserMedia) { $("#prog").textContent = "Este navegador não dá acesso à câmera. Use Escolher arquivo."; return; }
   try {
@@ -259,7 +284,7 @@ async function abrirCamera() {
   $("#camera").hidden = false; $("#mira").classList.remove("ok");
   $("#camMsg").textContent = "Aponte para o QR Code da nota";
   const c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true });
-  const passo = () => {
+  const passo = async () => {
     if (!camera.rodando) return;
     if (!camera.qr && v.videoWidth) {
       // Área central (onde fica a mira), no máximo 900 px.
@@ -270,7 +295,9 @@ async function abrirCamera() {
       const img = x.getImageData(0, 0, c.width, c.height);
       let achados = [];
       try { achados = JSON.parse(W.ler_qr_quadro(img.data, c.width, c.height, camera.variante++)); } catch {}
-      const fiscal = achados.find(qrFiscal);
+      if (!achados.some(ehQrFiscal) && camera.variante % 3 === 0) achados = achados.concat(await qrForte(c));
+      if (!camera.rodando) return;
+      const fiscal = achados.find(ehQrFiscal);
       if (fiscal) {
         camera.qr = fiscal;
         navigator.vibrate?.(80);

@@ -72,14 +72,38 @@ function canvasDe(largura, altura) {
   return c;
 }
 
-function qrDoCanvas(wasm, canvas) {
+// Leitor de QR mais forte (WeChat/OpenCV, ~2,5 MB), num Worker: só é baixado
+// quando o leitor rápido não acha um QR de nota. Aguenta foto torta, borrada e amassada.
+let _wechat = null, _wid = 0;
+const _pend = new Map();
+function qrForte(canvas) {
+  try {
+    if (!_wechat) {
+      _wechat = new Worker(new URL("./vendor/qr-wechat/worker.js", import.meta.url), { type: "module" });
+      _wechat.onmessage = (e) => { const p = _pend.get(e.data.id); if (p) { _pend.delete(e.data.id); p(e.data.textos || []); if (e.data.erro) console.warn("leitor de QR forte:", e.data.erro); } };
+      _wechat.onerror = (e) => { console.warn("leitor de QR forte indisponível", e.message); _pend.forEach((p) => p([])); _pend.clear(); };
+    }
+    const img = canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
+    const id = ++_wid;
+    return new Promise((ok) => {
+      _pend.set(id, ok);
+      setTimeout(() => { if (_pend.delete(id)) ok([]); }, 20000);
+      _wechat.postMessage({ id, data: img.data, width: img.width, height: img.height }, [img.data.buffer]);
+    });
+  } catch (e) {
+    console.warn("leitor de QR forte indisponível", e);
+    return Promise.resolve([]);
+  }
+}
+const ehQrFiscal = (c) => /[?&]p=|chNFe=|\d{44}/.test(c);
+async function qrDoCanvas(wasm, canvas) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  let r = [];
   try {
-    return JSON.parse(wasm.ler_qr_rgba(img.data, canvas.width, canvas.height));
-  } catch {
-    return [];
-  }
+    r = JSON.parse(wasm.ler_qr_rgba(img.data, canvas.width, canvas.height));
+  } catch {}
+  return r.some(ehQrFiscal) ? r : r.concat(await qrForte(canvas));
 }
 
 /** Cria o leitor. `deps`: { supabase, wasm, Tesseract, pdfjsLib, urlFuncao }. */
@@ -176,7 +200,7 @@ export function criarLeitor(deps) {
         ctx.fillStyle = "#fff";
         ctx.fillRect(0, 0, c.width, c.height);
         await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: vp.scale * (c.width / vp.width) }) }).promise;
-        qrDoCanvas(wasm, c).forEach((q) => qrs.add(q));
+        (await qrDoCanvas(wasm, c)).forEach((q) => qrs.add(q));
         if (precisaOcr) {
           progresso(`Reconhecendo o texto da página ${n} (OCR)…`);
           const t = await ocr(c, progresso);
@@ -189,7 +213,7 @@ export function criarLeitor(deps) {
       const c = canvasDe(bmp.width, bmp.height);
       c.getContext("2d", { willReadFrequently: true }).drawImage(bmp, 0, 0, c.width, c.height);
       progresso("Procurando QR Code…");
-      qrDoCanvas(wasm, c).forEach((q) => qrs.add(q));
+      (await qrDoCanvas(wasm, c)).forEach((q) => qrs.add(q));
       progresso("Reconhecendo o texto (OCR)…");
       const t = await ocr(c, progresso);
       textos.push({ origem: "ocr", texto: t.texto, confianca: t.confianca, pagina: null });
