@@ -13,7 +13,7 @@ use futures_util::StreamExt;
 use std::time::Duration;
 
 pub const LIMITE_CORPO: usize = 2 * 1024 * 1024;
-pub const TEMPO_LIMITE: Duration = Duration::from_secs(12);
+pub const TEMPO_LIMITE: Duration = Duration::from_secs(8);
 pub const MAX_REDIRECIONAMENTOS: usize = 3;
 
 #[derive(Debug, Clone, Default)]
@@ -57,7 +57,7 @@ fn cliente(cfg: &Config) -> Result<reqwest::Client, String> {
         .min_tls_version(reqwest::tls::Version::TLS_1_2)
         .redirect(politica)
         .timeout(TEMPO_LIMITE)
-        .connect_timeout(Duration::from_secs(6))
+        .connect_timeout(Duration::from_secs(4))
         .user_agent(cfg.user_agent.clone().unwrap_or_else(|| format!("leitor-fiscal/{} (consulta publica de documento fiscal)", env!("CARGO_PKG_VERSION"))));
     for pem in &cfg.raizes_pem {
         for cert in reqwest::Certificate::from_pem_bundle(pem).map_err(|e| format!("certificado raiz inválido: {e}"))? {

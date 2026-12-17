@@ -21,9 +21,9 @@
 //! `DOMINIOS_FISCAIS_EXTRAS` e `RAIZES_ICP_BRASIL_PEM`.
 
 use aws_lambda_events::encodings::Body;
-use aws_lambda_events::event::apigw::{ApiGatewayProxyRequest, ApiGatewayProxyResponse};
+use aws_lambda_events::event::apigw::ApiGatewayProxyResponse;
 use fiscal_core::sefaz::{self, ResultadoConsulta};
-use http::{HeaderMap, HeaderValue, Method};
+use http::{HeaderMap, HeaderName, HeaderValue};
 use lambda_runtime::{service_fn, Error, LambdaEvent};
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
@@ -125,23 +125,55 @@ fn confirmacao(r: &ResultadoConsulta) -> Option<serde_json::Value> {
     }))
 }
 
-async fn tratar(evento: LambdaEvent<ApiGatewayProxyRequest>) -> Result<ApiGatewayProxyResponse, Error> {
-    let req = evento.payload;
-    if req.http_method == Method::OPTIONS {
+/// Lê o evento de forma tolerante: a Netlify manda um formato parecido com o
+/// do API Gateway, mas nem sempre com todos os campos.
+fn ler_evento(v: &serde_json::Value) -> (String, HeaderMap, String) {
+    let metodo = v.get("httpMethod").or_else(|| v.pointer("/requestContext/http/method"))
+        .and_then(|m| m.as_str()).unwrap_or("").to_ascii_uppercase();
+    let mut h = HeaderMap::new();
+    if let Some(obj) = v.get("headers").and_then(|x| x.as_object()) {
+        for (k, val) in obj {
+            if let (Ok(n), Some(Ok(hv))) = (HeaderName::from_bytes(k.to_ascii_lowercase().as_bytes()), val.as_str().map(HeaderValue::from_str)) {
+                h.insert(n, hv);
+            }
+        }
+    }
+    let mut corpo = v.get("body").and_then(|b| b.as_str()).unwrap_or("").to_string();
+    if v.get("isBase64Encoded").and_then(|b| b.as_bool()).unwrap_or(false) {
+        corpo = base64_decodificar(&corpo).unwrap_or_default();
+    }
+    (metodo, h, corpo)
+}
+
+fn base64_decodificar(s: &str) -> Option<String> {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::new();
+    let (mut acc, mut bits) = (0u32, 0);
+    for c in s.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
+        let i = T.iter().position(|&x| x == c)? as u32;
+        acc = (acc << 6) | i;
+        bits += 6;
+        if bits >= 8 { bits -= 8; out.push((acc >> bits) as u8); acc &= (1 << bits) - 1; }
+    }
+    String::from_utf8(out).ok()
+}
+
+async fn tratar(evento: LambdaEvent<serde_json::Value>) -> Result<ApiGatewayProxyResponse, Error> {
+    let (metodo, headers, corpo) = ler_evento(&evento.payload);
+    if metodo == "OPTIONS" {
         return Ok(resposta(204, serde_json::json!({})));
     }
-    if req.http_method != Method::POST {
+    if metodo != "POST" {
         return Ok(erro(405, "use POST"));
     }
     // Modo demonstração: sem Supabase configurado e com PERMITIR_SEM_LOGIN=true,
     // a consulta é aberta (continua restrita aos domínios fiscais oficiais).
     let demo = std::env::var("SUPABASE_URL").is_err() && std::env::var("PERMITIR_SEM_LOGIN").is_ok_and(|v| v == "true");
     if !demo {
-        if let Err(m) = usuario_valido(&req.headers).await {
+        if let Err(m) = usuario_valido(&headers).await {
             return Ok(erro(401, m));
         }
     }
-    let corpo = req.body.unwrap_or_default();
     if corpo.len() > 8 * 1024 {
         return Ok(erro(413, "pedido grande demais"));
     }
@@ -168,6 +200,18 @@ async fn main() -> Result<(), Error> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn evento_netlify() {
+        let v = serde_json::json!({"httpMethod":"POST","headers":{"Content-Type":"application/json"},
+            "body":"eyJ1cmwiOiJ4In0=","isBase64Encoded":true});
+        let (m, h, c) = ler_evento(&v);
+        assert_eq!(m, "POST");
+        assert!(h.contains_key("content-type"));
+        assert_eq!(c, "{\"url\":\"x\"}");
+        let (m, _, c) = ler_evento(&serde_json::json!({"httpMethod":"GET"}));
+        assert_eq!((m.as_str(), c.as_str()), ("GET", ""));
+    }
 
     #[test]
     fn data_utc() {
