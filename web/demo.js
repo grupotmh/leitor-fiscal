@@ -256,30 +256,27 @@ function mostrar(a, file) {
   $("#res").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-// NFC-e confirmada na SEFAZ: gera o DANFE NFC-e com os dados da página oficial.
-let pdfAtual = null;
+// DANFE oficial: abre a página da SEFAZ (Imprimir → PDF) e recebe o PDF de volta.
+let danfeAtual = null;
 async function prepararPdf(a) {
-  const b = $("#pdf");
-  if (pdfAtual?.url) URL.revokeObjectURL(pdfAtual.url);
-  pdfAtual = null;
-  b.hidden = a.r.consulta?.resultado !== "encontrado" || a.r.tipo !== "NFC-e";
-  if (b.hidden) return;
-  b.disabled = true; b.textContent = "Gerando o DANFE…";
-  try {
-    const { gerarDanfeNfce } = await import("./danfe-nfce.js");
-    const { blob, nome } = await gerarDanfeNfce(a.r, { textos: a.textos, consultadoEm: a.consultadoEm });
-    pdfAtual = { blob, nome, url: URL.createObjectURL(blob) };
-    a.pdf = pdfAtual;
-    b.disabled = false; b.textContent = "📄 Baixar DANFE (PDF)";
-  } catch (e) {
-    b.disabled = true; b.textContent = "Não consegui gerar o DANFE: " + (e?.message || e);
-  }
-}
-function baixarPdf() {
-  if (!pdfAtual) return;
-  const l = document.createElement("a");
-  l.href = pdfAtual.url; l.download = pdfAtual.nome; l.rel = "noopener";
-  document.body.appendChild(l); l.click(); l.remove();
+  const box = $("#danfeBox");
+  danfeAtual = null;
+  const url = a.r.consulta?.resultado === "encontrado" ? a.r.oficial?.url || a.r.url_consulta : null;
+  box.hidden = !url;
+  if (!url) return;
+  $("#danfeAbrir").href = url;
+  $("#danfeMsg").textContent = "";
+  $("#danfeArquivo").value = "";
+  $("#danfeArquivo").onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const { conferirDanfeOficial } = await import("./danfe-oficial.js");
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const c = conferirDanfeOficial(W, bytes, a.r);
+    if (!c.ok) { $("#danfeMsg").textContent = "Não aceito: " + c.motivo + "."; e.target.value = ""; return; }
+    danfeAtual = f; a.danfe = f;
+    $("#danfeMsg").textContent = `DANFE oficial anexado ✓ (${f.name}). Chave e valor conferem com a nota.`;
+  };
 }
 
 function lista() {
@@ -361,7 +358,6 @@ async function fotografar() {
 
 export function iniciar() {
   $("#abrirCamera").onclick = abrirCamera;
-  $("#pdf").onclick = baixarPdf;
   $("#fecharCamera").onclick = fecharCamera;
   $("#fotografar").onclick = fotografar;
   $("#f_pag").innerHTML = `<option value="">—</option>` + Object.entries(FORMAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");

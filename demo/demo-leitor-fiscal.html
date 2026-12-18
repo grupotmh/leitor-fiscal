@@ -59,6 +59,7 @@ details summary{cursor:pointer;font-weight:600;font-size:14px}pre{white-space:pr
 .cam-btns{display:flex;gap:10px}.cam-btns .btn{flex:1;justify-content:center;padding:13px;border-radius:12px;font-size:15px;cursor:pointer}
 .cam-btns .ghost{background:#2a2a2a;color:#fff;border:0}
 .digitar{display:flex;gap:8px;margin:8px 0 4px}.digitar input{flex:1;min-width:0;font:inherit;font-family:ui-monospace,Menlo,monospace;padding:8px 10px;border:1px solid #d0d5dd;border-radius:10px}.digitar button{font:inherit;padding:8px 14px;border-radius:10px;border:0;background:#111;color:#fff;cursor:pointer}
+.danfe{border:1px solid var(--line,#e4e7ec);border-radius:12px;padding:14px 16px;background:#f8fafc}.danfe ol{margin:8px 0 6px;padding-left:20px;display:flex;flex-direction:column;gap:8px}.danfe a.btn{text-decoration:none}
 </style>
 </head>
 <body>
@@ -98,7 +99,16 @@ details summary{cursor:pointer;font-weight:600;font-size:14px}pre{white-space:pr
             <label>Desconto (R$)<input id="f_descv" inputmode="decimal" placeholder="0,00"></label>
             <label>Forma de pagamento<select id="f_pag"></select></label>
             <label class="full">Categoria<select id="f_cat"></select></label>
-            <div class="full" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="salvar" type="submit">Lançar despesa (demonstração)</button><button class="btn" id="pdf" type="button" hidden>📄 Baixar DANFE (PDF)</button><span class="small" id="msg" aria-live="polite"></span></div>
+            <div class="full danfe" id="danfeBox" hidden>
+              <b>DANFE oficial da SEFAZ</b>
+              <ol>
+                <li><a class="btn" id="danfeAbrir" target="_blank" rel="noopener noreferrer">Abrir a nota na SEFAZ</a></li>
+                <li>Na página da SEFAZ, toque em <b>Imprimir</b> e salve como PDF. No iPhone: na tela de impressão, toque em Compartilhar → <b>Salvar em Arquivos</b>.</li>
+                <li><label class="btn">Anexar o DANFE oficial (PDF)<input id="danfeArquivo" type="file" accept="application/pdf,.pdf" hidden></label></li>
+              </ol>
+              <div class="small" id="danfeMsg" aria-live="polite"></div>
+            </div>
+            <div class="full" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="salvar" type="submit">Lançar despesa (demonstração)</button><span class="small" id="msg" aria-live="polite"></span></div>
           </form>
         </div>
       </div>
@@ -830,30 +840,27 @@ function mostrar(a, file) {
   $("#res").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-// NFC-e confirmada na SEFAZ: gera o DANFE NFC-e com os dados da página oficial.
-let pdfAtual = null;
+// DANFE oficial: abre a página da SEFAZ (Imprimir → PDF) e recebe o PDF de volta.
+let danfeAtual = null;
 async function prepararPdf(a) {
-  const b = $("#pdf");
-  if (pdfAtual?.url) URL.revokeObjectURL(pdfAtual.url);
-  pdfAtual = null;
-  b.hidden = a.r.consulta?.resultado !== "encontrado" || a.r.tipo !== "NFC-e";
-  if (b.hidden) return;
-  b.disabled = true; b.textContent = "Gerando o DANFE…";
-  try {
-    const { gerarDanfeNfce } = await import("./danfe-nfce.js");
-    const { blob, nome } = await gerarDanfeNfce(a.r, { textos: a.textos, consultadoEm: a.consultadoEm });
-    pdfAtual = { blob, nome, url: URL.createObjectURL(blob) };
-    a.pdf = pdfAtual;
-    b.disabled = false; b.textContent = "📄 Baixar DANFE (PDF)";
-  } catch (e) {
-    b.disabled = true; b.textContent = "Não consegui gerar o DANFE: " + (e?.message || e);
-  }
-}
-function baixarPdf() {
-  if (!pdfAtual) return;
-  const l = document.createElement("a");
-  l.href = pdfAtual.url; l.download = pdfAtual.nome; l.rel = "noopener";
-  document.body.appendChild(l); l.click(); l.remove();
+  const box = $("#danfeBox");
+  danfeAtual = null;
+  const url = a.r.consulta?.resultado === "encontrado" ? a.r.oficial?.url || a.r.url_consulta : null;
+  box.hidden = !url;
+  if (!url) return;
+  $("#danfeAbrir").href = url;
+  $("#danfeMsg").textContent = "";
+  $("#danfeArquivo").value = "";
+  $("#danfeArquivo").onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const { conferirDanfeOficial } = await import("./danfe-oficial.js");
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const c = conferirDanfeOficial(W, bytes, a.r);
+    if (!c.ok) { $("#danfeMsg").textContent = "Não aceito: " + c.motivo + "."; e.target.value = ""; return; }
+    danfeAtual = f; a.danfe = f;
+    $("#danfeMsg").textContent = `DANFE oficial anexado ✓ (${f.name}). Chave e valor conferem com a nota.`;
+  };
 }
 
 function lista() {
@@ -935,7 +942,6 @@ async function fotografar() {
 
 export function iniciar() {
   $("#abrirCamera").onclick = abrirCamera;
-  $("#pdf").onclick = baixarPdf;
   $("#fecharCamera").onclick = fecharCamera;
   $("#fotografar").onclick = fotografar;
   $("#f_pag").innerHTML = `<option value="">—</option>` + Object.entries(FORMAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");

@@ -253,23 +253,26 @@ export function criarLeitor(deps) {
     r = JSON.parse(wasm.consolidar(JSON.stringify(entrada)));
     if (r.status !== "confirmado_sefaz") confirmacao = null;
 
-    // 5. NFC-e confirmada: DANFE NFC-e com os dados da página oficial, guardado ao lado do original.
-    let danfe = null;
-    if (r.consulta?.resultado === "encontrado" && r.tipo === "NFC-e") {
-      progresso("Gerando o DANFE…");
-      try {
-        const { gerarDanfeNfce } = await import("./danfe-nfce.js");
-        const { blob, nome } = await gerarDanfeNfce(r, { textos, consultadoEm: confirmacao?.consultado_em ? new Date(confirmacao.consultado_em) : new Date() });
-        const caminhoPdf = `${u.user.id}/danfe/${info.sha256}.pdf`;
-        const up = await supabase.storage.from(BUCKET).upload(caminhoPdf, blob, { contentType: "application/pdf", upsert: false });
-        if (up.error && !/exist|duplicate/i.test(up.error.message)) throw new Error(up.error.message);
-        danfe = { caminho: caminhoPdf, nome, blob };
-      } catch (e) {
-        console.warn("DANFE não gerado:", e);
-      }
-    }
     progresso("");
-    return { resultado: r, arquivo: { ...info, nome: file.name, caminho }, confirmacao, danfe };
+    return { resultado: r, arquivo: { ...info, nome: file.name, caminho }, confirmacao, danfe: null };
+  }
+
+  /**
+   * DANFE oficial: PDF salvo pelo "Imprimir" da página da SEFAZ. Confere chave
+   * e valor com a nota confirmada e guarda ao lado do original.
+   */
+  async function anexarDanfeOficial(analise, file) {
+    const { conferirDanfeOficial } = await import("./danfe-oficial.js");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const c = conferirDanfeOficial(wasm, bytes, analise.resultado);
+    if (!c.ok) throw new Error(c.motivo);
+    const { data: u } = await supabase.auth.getUser();
+    if (!u?.user) throw new Error("Faça login para anexar o DANFE.");
+    const caminhoPdf = `${u.user.id}/danfe/${analise.arquivo.sha256}.pdf`;
+    const up = await supabase.storage.from(BUCKET).upload(caminhoPdf, file, { contentType: "application/pdf", upsert: false });
+    if (up.error && !/exist|duplicate/i.test(up.error.message)) throw new Error("Não consegui guardar o DANFE: " + up.error.message);
+    analise.danfe = { caminho: caminhoPdf, nome: file.name };
+    return analise.danfe;
   }
 
   /** Link temporário para abrir o original guardado. */
@@ -363,5 +366,5 @@ export function criarLeitor(deps) {
     return { documento_id: id, lancamento_id: lanc.data.id, status };
   }
 
-  return { analisar, salvar, linkOriginal };
+  return { analisar, salvar, linkOriginal, anexarDanfeOficial };
 }
