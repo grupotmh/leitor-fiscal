@@ -7,6 +7,12 @@
 
 [functions]
   directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+# DANFE oficial: Chromium sem tela imprime a página da SEFAZ. O binário do
+# Chromium é baixado do npm na primeira execução (não cabe no pacote).
+[functions."danfe-oficial"]
+  external_node_modules = ["@sparticuz/chromium-min", "puppeteer-core"]
 
 [build.environment]
   # Rust nas funções da Netlify ainda é recurso experimental.

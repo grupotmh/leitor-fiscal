@@ -101,6 +101,7 @@ details summary{cursor:pointer;font-weight:600;font-size:14px}pre{white-space:pr
             <label class="full">Categoria<select id="f_cat"></select></label>
             <div class="full danfe" id="danfeBox" hidden>
               <b>DANFE oficial da SEFAZ</b>
+              <div class="small" id="danfeAviso"></div>
               <ol>
                 <li><a class="btn" id="danfeAbrir" target="_blank" rel="noopener noreferrer">Abrir a nota na SEFAZ</a></li>
                 <li>Na página da SEFAZ, toque em <b>Imprimir</b> e salve como PDF. No iPhone: na tela de impressão, toque em Compartilhar → <b>Salvar em Arquivos</b>.</li>
@@ -108,7 +109,7 @@ details summary{cursor:pointer;font-weight:600;font-size:14px}pre{white-space:pr
               </ol>
               <div class="small" id="danfeMsg" aria-live="polite"></div>
             </div>
-            <div class="full" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="salvar" type="submit">Lançar despesa (demonstração)</button><span class="small" id="msg" aria-live="polite"></span></div>
+            <div class="full" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="salvar" type="submit">Lançar despesa (demonstração)</button><button class="btn" id="pdf" type="button" hidden>📄 Baixar DANFE oficial (SEFAZ)</button><span class="small" id="msg" aria-live="polite"></span></div>
           </form>
         </div>
       </div>

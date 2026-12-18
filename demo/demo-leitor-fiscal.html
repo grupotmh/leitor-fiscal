@@ -101,6 +101,7 @@ details summary{cursor:pointer;font-weight:600;font-size:14px}pre{white-space:pr
             <label class="full">Categoria<select id="f_cat"></select></label>
             <div class="full danfe" id="danfeBox" hidden>
               <b>DANFE oficial da SEFAZ</b>
+              <div class="small" id="danfeAviso"></div>
               <ol>
                 <li><a class="btn" id="danfeAbrir" target="_blank" rel="noopener noreferrer">Abrir a nota na SEFAZ</a></li>
                 <li>Na página da SEFAZ, toque em <b>Imprimir</b> e salve como PDF. No iPhone: na tela de impressão, toque em Compartilhar → <b>Salvar em Arquivos</b>.</li>
@@ -108,7 +109,7 @@ details summary{cursor:pointer;font-weight:600;font-size:14px}pre{white-space:pr
               </ol>
               <div class="small" id="danfeMsg" aria-live="polite"></div>
             </div>
-            <div class="full" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="salvar" type="submit">Lançar despesa (demonstração)</button><span class="small" id="msg" aria-live="polite"></span></div>
+            <div class="full" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="salvar" type="submit">Lançar despesa (demonstração)</button><button class="btn" id="pdf" type="button" hidden>📄 Baixar DANFE oficial (SEFAZ)</button><span class="small" id="msg" aria-live="polite"></span></div>
           </form>
         </div>
       </div>
@@ -840,14 +841,45 @@ function mostrar(a, file) {
   $("#res").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-// DANFE oficial: abre a página da SEFAZ (Imprimir → PDF) e recebe o PDF de volta.
+// DANFE oficial: a função danfe-oficial abre a página da SEFAZ e gera o PDF
+// pelo "Imprimir" dela. Se não der, o quadro manual aparece como alternativa.
 let danfeAtual = null;
+async function baixarDanfeOficial(url, chave) {
+  if (location.protocol === "file:") throw new Error("página aberta direto do computador");
+  const resp = await fetch("/.netlify/functions/danfe-oficial", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url, chave }) });
+  if (resp.status === 404) throw new Error("a função danfe-oficial ainda não foi publicada");
+  if (!resp.ok || !(resp.headers.get("content-type") || "").includes("pdf")) {
+    const j = await resp.json().catch(() => ({}));
+    throw new Error(j.erro || `HTTP ${resp.status}`);
+  }
+  return await resp.blob();
+}
+function botaoDanfe(blob, nome) {
+  if (danfeAtual?.url) URL.revokeObjectURL(danfeAtual.url);
+  danfeAtual = { blob, nome, url: URL.createObjectURL(blob) };
+  const b = $("#pdf");
+  b.hidden = false; b.disabled = false; b.textContent = "📄 Baixar DANFE oficial (SEFAZ)";
+  b.onclick = () => { const l = Object.assign(document.createElement("a"), { href: danfeAtual.url, download: danfeAtual.nome }); document.body.appendChild(l); l.click(); l.remove(); };
+}
 async function prepararPdf(a) {
-  const box = $("#danfeBox");
-  danfeAtual = null;
+  const box = $("#danfeBox"), b = $("#pdf");
+  box.hidden = true; b.hidden = true;
   const url = a.r.consulta?.resultado === "encontrado" ? a.r.oficial?.url || a.r.url_consulta : null;
-  box.hidden = !url;
   if (!url) return;
+  if (a.danfe) return botaoDanfe(a.danfe, `DANFE-${a.r.chave?.valor || "nota"}.pdf`);
+  b.hidden = false; b.disabled = true; b.textContent = "Gerando o DANFE oficial na SEFAZ…";
+  try {
+    const blob = await baixarDanfeOficial(url, a.r.chave?.valor ?? null);
+    a.danfe = blob;
+    botaoDanfe(blob, `DANFE-${a.r.chave?.valor || "nota"}.pdf`);
+  } catch (e) {
+    b.hidden = true;
+    mostrarDanfeManual(a, url, "Não consegui gerar o DANFE sozinho (" + (e?.message || e) + "). Faça pelo site da SEFAZ:");
+  }
+}
+function mostrarDanfeManual(a, url, aviso) {
+  $("#danfeBox").hidden = false;
+  $("#danfeAviso").textContent = aviso;
   $("#danfeAbrir").href = url;
   $("#danfeMsg").textContent = "";
   $("#danfeArquivo").value = "";
@@ -855,10 +887,9 @@ async function prepararPdf(a) {
     const f = e.target.files[0];
     if (!f) return;
     const { conferirDanfeOficial } = await import("./danfe-oficial.js");
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    const c = conferirDanfeOficial(W, bytes, a.r);
+    const c = conferirDanfeOficial(W, new Uint8Array(await f.arrayBuffer()), a.r);
     if (!c.ok) { $("#danfeMsg").textContent = "Não aceito: " + c.motivo + "."; e.target.value = ""; return; }
-    danfeAtual = f; a.danfe = f;
+    a.danfe = f;
     $("#danfeMsg").textContent = `DANFE oficial anexado ✓ (${f.name}). Chave e valor conferem com a nota.`;
   };
 }

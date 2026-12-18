@@ -253,14 +253,45 @@ function mostrar(a, file) {
   $("#res").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-// DANFE oficial: abre a página da SEFAZ (Imprimir → PDF) e recebe o PDF de volta.
+// DANFE oficial: a função danfe-oficial abre a página da SEFAZ e gera o PDF
+// pelo "Imprimir" dela. Se não der, o quadro manual aparece como alternativa.
 let danfeAtual = null;
+async function baixarDanfeOficial(url, chave) {
+  if (location.protocol === "file:") throw new Error("página aberta direto do computador");
+  const resp = await fetch("/.netlify/functions/danfe-oficial", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url, chave }) });
+  if (resp.status === 404) throw new Error("a função danfe-oficial ainda não foi publicada");
+  if (!resp.ok || !(resp.headers.get("content-type") || "").includes("pdf")) {
+    const j = await resp.json().catch(() => ({}));
+    throw new Error(j.erro || `HTTP ${resp.status}`);
+  }
+  return await resp.blob();
+}
+function botaoDanfe(blob, nome) {
+  if (danfeAtual?.url) URL.revokeObjectURL(danfeAtual.url);
+  danfeAtual = { blob, nome, url: URL.createObjectURL(blob) };
+  const b = $("#pdf");
+  b.hidden = false; b.disabled = false; b.textContent = "📄 Baixar DANFE oficial (SEFAZ)";
+  b.onclick = () => { const l = Object.assign(document.createElement("a"), { href: danfeAtual.url, download: danfeAtual.nome }); document.body.appendChild(l); l.click(); l.remove(); };
+}
 async function prepararPdf(a) {
-  const box = $("#danfeBox");
-  danfeAtual = null;
+  const box = $("#danfeBox"), b = $("#pdf");
+  box.hidden = true; b.hidden = true;
   const url = a.r.consulta?.resultado === "encontrado" ? a.r.oficial?.url || a.r.url_consulta : null;
-  box.hidden = !url;
   if (!url) return;
+  if (a.danfe) return botaoDanfe(a.danfe, `DANFE-${a.r.chave?.valor || "nota"}.pdf`);
+  b.hidden = false; b.disabled = true; b.textContent = "Gerando o DANFE oficial na SEFAZ…";
+  try {
+    const blob = await baixarDanfeOficial(url, a.r.chave?.valor ?? null);
+    a.danfe = blob;
+    botaoDanfe(blob, `DANFE-${a.r.chave?.valor || "nota"}.pdf`);
+  } catch (e) {
+    b.hidden = true;
+    mostrarDanfeManual(a, url, "Não consegui gerar o DANFE sozinho (" + (e?.message || e) + "). Faça pelo site da SEFAZ:");
+  }
+}
+function mostrarDanfeManual(a, url, aviso) {
+  $("#danfeBox").hidden = false;
+  $("#danfeAviso").textContent = aviso;
   $("#danfeAbrir").href = url;
   $("#danfeMsg").textContent = "";
   $("#danfeArquivo").value = "";
@@ -268,10 +299,9 @@ async function prepararPdf(a) {
     const f = e.target.files[0];
     if (!f) return;
     const { conferirDanfeOficial } = await import("./danfe-oficial.js");
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    const c = conferirDanfeOficial(W, bytes, a.r);
+    const c = conferirDanfeOficial(W, new Uint8Array(await f.arrayBuffer()), a.r);
     if (!c.ok) { $("#danfeMsg").textContent = "Não aceito: " + c.motivo + "."; e.target.value = ""; return; }
-    danfeAtual = f; a.danfe = f;
+    a.danfe = f;
     $("#danfeMsg").textContent = `DANFE oficial anexado ✓ (${f.name}). Chave e valor conferem com a nota.`;
   };
 }

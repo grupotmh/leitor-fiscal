@@ -142,6 +142,21 @@ export function criarLeitor(deps) {
     return data || { duplicado: false };
   }
 
+  /** DANFE oficial: a função danfe-oficial imprime a página da SEFAZ em PDF. */
+  async function danfeDaSefaz(url, chave) {
+    const { data } = await supabase.auth.getSession();
+    const resp = await fetch(urlFuncao.replace(/consulta-fiscal\/?$/, "danfe-oficial"), {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${data?.session?.access_token}` },
+      body: JSON.stringify({ url, chave }),
+    });
+    if (!resp.ok || !(resp.headers.get("content-type") || "").includes("pdf")) {
+      const j = await resp.json().catch(() => ({}));
+      throw new Error(j.erro || `HTTP ${resp.status}`);
+    }
+    return await resp.blob();
+  }
+
   async function consultarOficial(url, chave) {
     try {
       const { data } = await supabase.auth.getSession();
@@ -253,8 +268,22 @@ export function criarLeitor(deps) {
     r = JSON.parse(wasm.consolidar(JSON.stringify(entrada)));
     if (r.status !== "confirmado_sefaz") confirmacao = null;
 
+    // 5. Nota confirmada: DANFE oficial (o "Imprimir" da página da SEFAZ), guardado ao lado do original.
+    let danfe = null, danfeErro = null;
+    if (r.consulta?.resultado === "encontrado") {
+      progresso("Gerando o DANFE oficial na SEFAZ…");
+      try {
+        const blob = await danfeDaSefaz(r.oficial?.url || r.url_consulta, r.chave?.valor ?? null);
+        const caminhoPdf = `${u.user.id}/danfe/${info.sha256}.pdf`;
+        const up = await supabase.storage.from(BUCKET).upload(caminhoPdf, blob, { contentType: "application/pdf", upsert: false });
+        if (up.error && !/exist|duplicate/i.test(up.error.message)) throw new Error("não consegui guardar o DANFE: " + up.error.message);
+        danfe = { caminho: caminhoPdf, nome: `DANFE-${r.chave?.valor || info.sha256}.pdf`, blob };
+      } catch (e) {
+        danfeErro = e?.message || String(e);
+      }
+    }
     progresso("");
-    return { resultado: r, arquivo: { ...info, nome: file.name, caminho }, confirmacao, danfe: null };
+    return { resultado: r, arquivo: { ...info, nome: file.name, caminho }, confirmacao, danfe, danfeErro };
   }
 
   /**

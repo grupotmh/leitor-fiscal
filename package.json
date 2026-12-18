@@ -1,0 +1,10 @@
+{
+  "name": "leitor-fiscal",
+  "private": true,
+  "type": "module",
+  "description": "Dependências da função danfe-oficial (Netlify).",
+  "dependencies": {
+    "@sparticuz/chromium-min": "158.0.1",
+    "puppeteer-core": "26.3.0"
+  }
+}

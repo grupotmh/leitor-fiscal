@@ -70,6 +70,7 @@ td.r,th.r{text-align:right}.scroll{overflow-x:auto}
       <label class="full">Observação<textarea id="f_obs" rows="2"></textarea></label>
       <div class="full danfe" id="danfeBox" hidden>
               <b>DANFE oficial da SEFAZ</b>
+              <div class="small" id="danfeAviso"></div>
               <ol>
                 <li><a class="btn" id="danfeAbrir" target="_blank" rel="noopener noreferrer">Abrir a nota na SEFAZ</a></li>
                 <li>Na página da SEFAZ, toque em <b>Imprimir</b> e salve como PDF. No iPhone: na tela de impressão, toque em Compartilhar → <b>Salvar em Arquivos</b>.</li>
@@ -77,7 +78,7 @@ td.r,th.r{text-align:right}.scroll{overflow-x:auto}
               </ol>
               <div class="small" id="danfeMsg" aria-live="polite"></div>
             </div>
-            <div class="full"><button class="btn pri" id="salvar" type="submit">Lançar despesa</button>  <span class="small" id="msg" aria-live="polite"></span></div>
+            <div class="full"><button class="btn pri" id="salvar" type="submit">Lançar despesa</button> <button class="btn" id="pdf" type="button" hidden>📄 Baixar DANFE oficial (SEFAZ)</button>  <span class="small" id="msg" aria-live="polite"></span></div>
     </form>
     <div id="detalhes"></div>
   </section>
@@ -126,8 +127,13 @@ async function ler(file) {
   try {
     analise = await leitor.analisar(file, (t) => ($("#prog").textContent = t));
     const urlSefaz = analise.resultado.consulta?.resultado === "encontrado" ? analise.resultado.oficial?.url || analise.resultado.url_consulta : null;
-    $("#danfeBox").hidden = !urlSefaz;
-    if (urlSefaz) { $("#danfeAbrir").href = urlSefaz; $("#danfeMsg").textContent = ""; $("#danfeArquivo").value = ""; }
+    $("#pdf").hidden = !analise.danfe;
+    // Sem DANFE automático (SEFAZ lenta, CAPTCHA…): o quadro manual fica como alternativa.
+    $("#danfeBox").hidden = !urlSefaz || !!analise.danfe;
+    if (urlSefaz && !analise.danfe) {
+      $("#danfeAviso").textContent = `Não consegui gerar o DANFE sozinho (${analise.danfeErro || "erro"}). Faça pelo site da SEFAZ:`;
+      $("#danfeAbrir").href = urlSefaz; $("#danfeMsg").textContent = ""; $("#danfeArquivo").value = "";
+    }
     mostrar(analise, file);
   } catch (e) {
     $("#prog").textContent = e.message || String(e);
@@ -166,6 +172,14 @@ function mostrar(a, file) {
   $("#prog").textContent = "";
 }
 
+$("#pdf").onclick = () => {
+  const c = analise?.danfe;
+  if (!c?.blob) return;
+  const url = URL.createObjectURL(c.blob);
+  const l = Object.assign(document.createElement("a"), { href: url, download: c.nome });
+  document.body.appendChild(l); l.click(); l.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
 $("#danfeArquivo").onchange = async (e) => {
   const f = e.target.files[0];
   if (!f || !analise) return;
