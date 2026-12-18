@@ -13,6 +13,7 @@
 # Chromium é baixado do npm na primeira execução (não cabe no pacote).
 [functions."danfe-oficial"]
   external_node_modules = ["@sparticuz/chromium-min", "puppeteer-core"]
+  included_files = ["netlify/functions/danfe-oficial/fonts/*"]
 
 [build.environment]
   # Rust nas funções da Netlify ainda é recurso experimental.

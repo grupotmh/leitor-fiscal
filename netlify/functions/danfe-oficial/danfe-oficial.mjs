@@ -16,7 +16,8 @@
 import chromium from "@sparticuz/chromium-min";
 import puppeteer from "puppeteer-core";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
 const VERSAO_CHROMIUM = "158.0.1";
@@ -108,12 +109,28 @@ async function executavel() {
   }
 }
 
+// Fontes: a página da SEFAZ pede Arial/Helvetica. O Chromium sem tela não tem
+// essas fontes; a Liberation Sans tem as mesmas medidas e é usada no lugar,
+// como num computador com Linux. Sem isso o texto sai em outra fonte e tamanho.
+function configurarFontes() {
+  const aqui = dirname(fileURLToPath(import.meta.url));
+  const candidatas = [join(aqui, "fonts"), "/var/task/netlify/functions/danfe-oficial/fonts", "/var/task/fonts"];
+  const dir = candidatas.find((d) => existsSync(join(d, "LiberationSans-Regular.ttf")));
+  const conf = "/tmp/fonts-danfe.conf";
+  const alias = ["Arial", "Helvetica", "Helvetica Neue", "Verdana", "Tahoma", "sans-serif"]
+    .map((f) => `<alias binding="same"><family>${f}</family><prefer><family>Liberation Sans</family></prefer></alias>`).join("");
+  writeFileSync(conf, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>${dir ? `<dir>${dir}</dir>` : ""}<dir>/tmp/fonts</dir><cachedir>/tmp/fonts-cache-danfe/</cachedir>${alias}</fontconfig>`);
+  return { ...process.env, FONTCONFIG_FILE: conf };
+}
+
 export async function gerarPdf(url, chave, { tempo = 15000 } = {}) {
+  const exe = await executavel();
   const browser = await puppeteer.launch({
+    env: configurarFontes(),
     // TESTE_CHROMIUM_ARGS: só para os testes locais (resolver o domínio para um servidor de teste).
     args: [...chromium.args, ...(process.env.TESTE_CHROMIUM_ARGS ? JSON.parse(process.env.TESTE_CHROMIUM_ARGS) : [])],
-    defaultViewport: { width: 1024, height: 1400 },
-    executablePath: await executavel(),
+    defaultViewport: { width: 1280, height: 1400 },
+    executablePath: exe,
     headless: "shell",
   });
   try {
@@ -144,7 +161,20 @@ export async function gerarPdf(url, chave, { tempo = 15000 } = {}) {
       throw Object.assign(new Error("a página da SEFAZ não mostrou esta chave de acesso"), { status: 422 });
     }
     await page.emulateMediaType("print");
-    return await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true, margin: { top: "8mm", bottom: "8mm", left: "8mm", right: "8mm" } });
+    // Igual ao "Imprimir" do Chrome com as opções padrão: A4, margens padrão,
+    // sem gráficos de fundo, com cabeçalho (data e título) e rodapé (endereço e página).
+    const titulo = await page.title();
+    const pe = (t) => `<div style="font-family:'Liberation Sans',Arial;font-size:8px;width:100%;padding:0 10mm;display:flex;justify-content:space-between">${t}</div>`;
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const agora = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "");
+    return await page.pdf({
+      format: "A4",
+      printBackground: false,
+      margin: { top: "10mm", bottom: "10mm", left: "10mm", right: "10mm" },
+      displayHeaderFooter: true,
+      headerTemplate: pe(`<span>${esc(agora)}</span><span>${esc(titulo)}</span><span></span>`),
+      footerTemplate: pe(`<span>${esc(page.url())}</span><span><span class="pageNumber"></span>/<span class="totalPages"></span></span>`),
+    });
   } finally {
     await browser.close().catch(() => {});
   }
